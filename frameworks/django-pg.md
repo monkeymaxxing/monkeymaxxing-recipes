@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets a Django app ready to deploy, with Gunicorn as the web server and WhiteNoise serving static files.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Django with PostgreSQL

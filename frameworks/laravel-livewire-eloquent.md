@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets a Laravel app with Livewire and Eloquent ready to deploy, served by FrankenPHP.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Laravel with Livewire and Eloquent

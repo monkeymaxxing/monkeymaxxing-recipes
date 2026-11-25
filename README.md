@@ -155,17 +155,17 @@ About these guides: [frameworks/README.md](frameworks/README.md).
 
 | Recipe | What it does | Works with | Checked |
 | --- | --- | --- | --- |
-| [Run Django with PostgreSQL](frameworks/django-pg.md) | Gets a Django app ready to deploy, with Gunicorn as the web server and WhiteNoise serving static files. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Express with PostgreSQL](frameworks/express-pg.md) | Gets an Express app ready to deploy, with the Stack's database helper and Node's cluster module. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run FastAPI with PostgreSQL](frameworks/fastapi-pg.md) | Gets a FastAPI app ready to deploy, with psycopg connection pools and Gunicorn running Uvicorn workers. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Go with net/http and pgx](frameworks/go-net-http-pgx.md) | Gets a Go app ready to deploy. pgx reads the database address list as it is and finds the writable database server itself. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Laravel with Livewire and Eloquent](frameworks/laravel-livewire-eloquent.md) | Gets a Laravel app with Livewire and Eloquent ready to deploy, served by FrankenPHP. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Next.js with PostgreSQL](frameworks/nextjs-prisma-pg.md) | Gets a Next.js app ready to deploy as a standalone Node server. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Nuxt with PostgreSQL](frameworks/nuxt-pg.md) | Gets a Nuxt app ready to deploy on the Nitro Node server. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Rails with PostgreSQL](frameworks/rails-pg.md) | Gets a Rails app ready to deploy, with Puma as the web server and Propshaft for assets. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run Rust with Axum and tokio-postgres](frameworks/rust-axum-tokio-postgres.md) | Gets a Rust app ready to deploy. The app finds the writable database server itself. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run SvelteKit with PostgreSQL](frameworks/sveltekit-pg.md) | Gets a SvelteKit app ready to deploy with adapter-node. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
-| [Run TanStack Start with PostgreSQL](frameworks/tanstack-start-pg.md) | Gets a TanStack Start app ready to deploy as a long-running Nitro Node server. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
+| [Run Django with PostgreSQL](frameworks/django-pg.md) | Gets a Django app ready to deploy, with Gunicorn as the web server and WhiteNoise serving static files. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Express with PostgreSQL](frameworks/express-pg.md) | Gets an Express app ready to deploy, with the Stack's database helper and Node's cluster module. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run FastAPI with PostgreSQL](frameworks/fastapi-pg.md) | Gets a FastAPI app ready to deploy, with psycopg connection pools and Gunicorn running Uvicorn workers. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Go with net/http and pgx](frameworks/go-net-http-pgx.md) | Gets a Go app ready to deploy. pgx reads the database address list as it is and finds the writable database server itself. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Laravel with Livewire and Eloquent](frameworks/laravel-livewire-eloquent.md) | Gets a Laravel app with Livewire and Eloquent ready to deploy, served by FrankenPHP. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Next.js with PostgreSQL](frameworks/nextjs-prisma-pg.md) | Gets a Next.js app ready to deploy as a standalone Node server. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Nuxt with PostgreSQL](frameworks/nuxt-pg.md) | Gets a Nuxt app ready to deploy on the Nitro Node server. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Rails with PostgreSQL](frameworks/rails-pg.md) | Gets a Rails app ready to deploy, with Puma as the web server and Propshaft for assets. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run Rust with Axum and tokio-postgres](frameworks/rust-axum-tokio-postgres.md) | Gets a Rust app ready to deploy. The app finds the writable database server itself. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run SvelteKit with PostgreSQL](frameworks/sveltekit-pg.md) | Gets a SvelteKit app ready to deploy with adapter-node. The last release's frontend files stay available, so open pages keep working during a deploy. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
+| [Run TanStack Start with PostgreSQL](frameworks/tanstack-start-pg.md) | Gets a TanStack Start app ready to deploy as a long-running Nitro Node server. | Stack, Solo | 2026-11-25, on Stack v0.7.1: tried on a test system |
 
 ### Migrations
 

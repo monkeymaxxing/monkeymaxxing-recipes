@@ -6,5 +6,5 @@ RUN bundle config set deployment true && bundle install
 COPY . .
 RUN RAILS_ENV=production SECRET_KEY_BASE=build-only-not-a-runtime-key APP_ORIGIN=https://portal.example.com bundle exec rake assets:precompile && useradd --uid 1000 --create-home portal && chown -R portal:portal /app
 USER portal
-ENV RAILS_ENV=production
+ENV RAILS_ENV=production HOME=/tmp
 CMD ["bin/portal", "web"]

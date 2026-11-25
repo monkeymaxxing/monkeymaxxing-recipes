@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets a Rails app ready to deploy, with Puma as the web server and Propshaft for assets.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Rails with PostgreSQL
@@ -109,6 +109,8 @@ podman build --tag ghcr.io/example/rails-portal:REVIEWED_COMMIT .
 Replace `REVIEWED_COMMIT` with the full reviewed app commit.
 The image runs as UID 1000 and defaults to `bin/portal web`.
 The image has no entrypoint, so Stack migration and job commands replace the default command.
+The Stack runs the container with a read-only file system, so the app needs no `writable_temporary_directories` entry.
+The image sets `HOME=/tmp`, the writable memory-backed directory, so Bundler does not warn that the home directory is not writable.
 Publish the reviewed image and verify its registry digest before changing server settings.
 
 ## Prove isolated services
@@ -181,7 +183,9 @@ rails_portal:
   jobs_connect_directly_to_postgres: false
   asset_directory: /app/public/assets
   database_name: rails_portal
+  database_connections_per_worker_process: 2
   env:
+    DATABASE_POOL_MAX_CONNECTIONS: "2"
     RAILS_ENV: production
     APP_ORIGIN: https://portal.example.com
     R2_ENDPOINT: https://ACCOUNT_ID.r2.cloudflarestorage.com
@@ -307,15 +311,15 @@ Verify the actual running image on every app server.
 ## Set the database connection budget
 
 `DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 4.
-Set `DATABASE_POOL_MAX_CONNECTIONS=2` for web and migrations.
-Set `jobs_environment: {DATABASE_POOL_MAX_CONNECTIONS: "1"}` in the Stack app entry for the job container.
-For standalone runs, pass the value through the process environment. Distroless images have no `env` executable.
+Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
+The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
+For standalone runs, pass the value through the process environment.
 Set `WEB_CONCURRENCY=1` to keep one web worker. Set `WEB_THREADS=2` to match the two-connection pool. Puma defaults to four threads per worker.
 
 On four eight-CPU servers, the default web concurrency and connection settings allow 144 connections, including jobs.
 A rolling release can raise that allowance to 272 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance one, steady use is at most three connections.
-A release overlapping both web generations allows five. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
+With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
+A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
 These figures are connection allowances, not measured request throughput.
 
 ## Production admission check

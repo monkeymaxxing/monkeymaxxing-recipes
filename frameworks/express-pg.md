@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets an Express app ready to deploy, with the Stack's database helper and Node's cluster module.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Express with PostgreSQL
@@ -25,6 +25,7 @@ Node 24 is required. Exact dependencies and the copied database helper ship with
 Plain pg cannot consume the Stack's multi-host URL or select a writable database server.
 Every connection goes through the unchanged `lib/pg_with_multiple_database_servers.mjs`.
 The helper selects a server when opening a connection, never for each query.
+The helper accepts only the `target_session_attrs` and `connect_timeout` URL settings and refuses others, such as `sslmode`.
 Never pass `DATABASE_URL` to pg directly or replace the URL with a fixed primary.
 HTTP reads use the primary for immediate session consistency. `DATABASE_READ_URL` is used only by the explicit replica report command below. HTTP reads stay on the primary.
 No Stack URL or database architecture change is required.
@@ -187,6 +188,8 @@ Inventory existing apps, databases, buckets, ports, image tags, and host names f
 Reserve unused names and ports. The example uses `express_portal` and ports 8013/8014.
 Preserve all existing app entries and image tags.
 
+The app writes nowhere on its own disk, so leave `writable_temporary_directories` out.
+
 Add under `vars.apps` in `mmx_project_settings.yml`:
 
 ```yaml
@@ -199,7 +202,9 @@ express_portal:
   jobs_connect_directly_to_postgres: false
   asset_directory: /app/assets
   database_name: express_portal
+  database_connections_per_worker_process: 2
   env:
+    DATABASE_POOL_MAX_CONNECTIONS: "2"
     APP_ORIGIN: https://portal.example.com
     R2_ENDPOINT: https://ACCOUNT_ID.r2.cloudflarestorage.com
   staging_env:
@@ -321,15 +326,15 @@ Verify the actual running image on every app server.
 ## Set the database connection budget
 
 `DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 4.
-Set `DATABASE_POOL_MAX_CONNECTIONS=2` for web and migrations.
-Set `jobs_environment: {DATABASE_POOL_MAX_CONNECTIONS: "1"}` in the Stack app entry for the job container.
-For standalone runs, pass the value through the process environment. Distroless images have no `env` executable.
+Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
+The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
+For standalone runs, pass the value through the process environment.
 Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
 
 On four eight-CPU servers, the default web concurrency and connection settings allow 144 connections, including jobs.
 A rolling release can raise that allowance to 272 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance one, steady use is at most three connections.
-A release overlapping both web generations allows five. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
+With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
+A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
 These figures are connection allowances, not measured request throughput.
 
 ## Production admission check

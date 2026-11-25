@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets a Next.js app ready to deploy as a standalone Node server. The last release's frontend files stay available, so open pages keep working during a deploy.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Next.js with PostgreSQL
@@ -53,6 +53,8 @@ No private data appears in the static home page.
 
 This example uses no Server Actions, ISR, image optimizer, or private RSC pages.
 An incoming app using those features needs separate multi-instance checks.
+The multi-host helper accepts only `target_session_attrs` and `connect_timeout` in `DATABASE_URL` and rejects any other setting, such as `sslmode`, with an error. The Stack's URL already has the right form.
+The app writes no files outside `/tmp`, so it needs no `writable_temporary_directories` entry under the Stack's read-only container file system.
 Use one image across app servers. Follow the
 [Next.js self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting)
 for shared caches, action encryption keys, and version skew when those features apply.
@@ -180,7 +182,9 @@ nextjs_portal:
   jobs_connect_directly_to_postgres: false
   asset_directory: /app/.next/static
   database_name: nextjs_portal
+  database_connections_per_worker_process: 2
   env:
+    DATABASE_POOL_MAX_CONNECTIONS: "2"
     APP_ORIGIN: https://portal.example.com
     R2_ENDPOINT: https://ACCOUNT_ID.r2.cloudflarestorage.com
   staging_env:
@@ -321,15 +325,15 @@ verify every app server's actual release, rather than relying on inventory tags.
 ## Set the database connection budget
 
 `DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 4.
-Set `DATABASE_POOL_MAX_CONNECTIONS=2` for web and migrations.
-Set `jobs_environment: {DATABASE_POOL_MAX_CONNECTIONS: "1"}` in the Stack app entry for the job container.
-For standalone runs, pass the value through the process environment. Distroless images have no `env` executable.
+Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
+The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
+For standalone runs, pass the value through the process environment.
 Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
 
 On four eight-CPU servers, the default web concurrency and connection settings allow 144 connections, including jobs.
 A rolling release can raise that allowance to 272 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance one, steady use is at most three connections.
-A release overlapping both web generations allows five. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
+With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
+A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
 These figures are connection allowances, not measured request throughput.
 
 ## Production admission check

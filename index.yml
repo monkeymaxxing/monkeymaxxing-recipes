@@ -199,10 +199,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Django app ready to deploy, with Gunicorn as the web server and WhiteNoise serving static files."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "express-pg"
     title: "Run Express with PostgreSQL"
     category: frameworks
@@ -210,10 +210,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets an Express app ready to deploy, with the Stack's database helper and Node's cluster module."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "fastapi-pg"
     title: "Run FastAPI with PostgreSQL"
     category: frameworks
@@ -221,10 +221,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a FastAPI app ready to deploy, with psycopg connection pools and Gunicorn running Uvicorn workers."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "go-net-http-pgx"
     title: "Run Go with net/http and pgx"
     category: frameworks
@@ -232,10 +232,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Go app ready to deploy. pgx reads the database address list as it is and finds the writable database server itself."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "laravel-livewire-eloquent"
     title: "Run Laravel with Livewire and Eloquent"
     category: frameworks
@@ -243,10 +243,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Laravel app with Livewire and Eloquent ready to deploy, served by FrankenPHP."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "nextjs-prisma-pg"
     title: "Run Next.js with PostgreSQL"
     category: frameworks
@@ -254,10 +254,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Next.js app ready to deploy as a standalone Node server. The last release's frontend files stay available, so open pages keep working during a deploy."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "nuxt-pg"
     title: "Run Nuxt with PostgreSQL"
     category: frameworks
@@ -265,10 +265,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Nuxt app ready to deploy on the Nitro Node server. The last release's frontend files stay available, so open pages keep working during a deploy."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "rails-pg"
     title: "Run Rails with PostgreSQL"
     category: frameworks
@@ -276,10 +276,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Rails app ready to deploy, with Puma as the web server and Propshaft for assets."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "rust-axum-tokio-postgres"
     title: "Run Rust with Axum and tokio-postgres"
     category: frameworks
@@ -287,10 +287,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a Rust app ready to deploy. The app finds the writable database server itself."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "sveltekit-pg"
     title: "Run SvelteKit with PostgreSQL"
     category: frameworks
@@ -298,10 +298,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a SvelteKit app ready to deploy with adapter-node. The last release's frontend files stay available, so open pages keep working during a deploy."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "tanstack-start-pg"
     title: "Run TanStack Start with PostgreSQL"
     category: frameworks
@@ -309,10 +309,10 @@ recipes:
     applies_to: [stack, solo]
     summary: "Gets a TanStack Start app ready to deploy as a long-running Nitro Node server."
     author: "monkeymaxxing"
-    vetted_on: "2026-11-21"
+    vetted_on: "2026-11-25"
     vetted_against:
-      stack: "v0.3.0"
-    vetted_method: review-only
+      stack: "v0.7.1"
+    vetted_method: live-checkpoint
   - id: "base44-feasibility"
     title: "Check whether a Base44 app can move"
     category: migrations

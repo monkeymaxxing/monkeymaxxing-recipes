@@ -5,10 +5,10 @@ category: frameworks
 applies_to: [stack, solo]
 summary: Gets a Go app ready to deploy. pgx reads the database address list as it is and finds the writable database server itself.
 author: monkeymaxxing
-vetted_on: 2026-11-21
+vetted_on: 2026-11-25
 vetted_against:
-  stack: v0.3.0
-vetted_method: review-only
+  stack: v0.7.1
+vetted_method: live-checkpoint
 ---
 
 # Run Go with net/http and pgx
@@ -145,7 +145,9 @@ vars:
       jobs_connect_directly_to_postgres: false
       asset_directory: /app/assets
       database_name: customer_portal_go
+      database_connections_per_worker_process: 2
       env:
+        DATABASE_POOL_MAX_CONNECTIONS: "2"
         APP_ORIGIN: https://go-portal.example.com
         R2_ENDPOINT: https://example-account-id.r2.cloudflarestorage.com
       staging_env:
@@ -305,15 +307,15 @@ Prove database backup recovery and uploaded-file recovery separately before clai
 ## Set the database connection budget
 
 `DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 8.
-Set `DATABASE_POOL_MAX_CONNECTIONS=2` for web and migrations.
-Set `jobs_environment: {DATABASE_POOL_MAX_CONNECTIONS: "1"}` in the Stack app entry for the job container.
-For standalone runs, pass the value through the process environment. Distroless images have no `env` executable.
+Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
+The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
+For standalone runs, pass the value through the process environment.
 Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
 
 On four servers, the default 8-connection web and jobs pools allow 64 connections total.
 A rolling release can raise that allowance to 96 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance one, steady use is at most three connections.
-A release overlapping both web generations allows five. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
+With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
+A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
 These figures are connection allowances, not measured request throughput.
 
 ## Production admission check
