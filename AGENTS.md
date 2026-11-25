@@ -1,5 +1,12 @@
 # Working on Monkeymaxxing Recipes
 
+## Product goal
+
+Provide copyable, honest, plain-English guides and examples for app frameworks,
+platform migrations, non-core server providers, and add-ons that plug cleanly
+into the Monkeymaxxing Stack and Monkeymaxxing Solo—without replacing the core
+or adding operational theater.
+
 This repository is the shared cookbook for the Monkeymaxxing Stack and
 Monkeymaxxing Solo. Read [CONTRACT.md](CONTRACT.md) before you write or
 change a recipe. `CONTRACT.md` sets the frontmatter, the required sections,
