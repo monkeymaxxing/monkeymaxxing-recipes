@@ -10,26 +10,18 @@ the same recipe. Then follow [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## `services/`
 
-1. **`meilisearch-search-pool`** (Stack): a private Meilisearch pool over
-   WireGuard, reached by the app servers only. Show how to rebuild the index
-   from Postgres, so the pool can stay stateless with no backup of its own.
-2. **`plausible-analytics`** (Stack): Plausible needs ClickHouse beside
+1. **`plausible-analytics`** (Stack): Plausible needs ClickHouse beside
    Postgres. Cover the ClickHouse data's backup to locked storage, and a
    restore check.
-3. **`clickhouse-analytics-pool`** (Stack): a ClickHouse pool for event
+2. **`clickhouse-analytics-pool`** (Stack): a ClickHouse pool for event
    data, with locked offsite backups and a restore proof.
-4. **`media-worker-pool`** (Stack): a pool for heavy jobs such as video or
+3. **`media-worker-pool`** (Stack): a pool for heavy jobs such as video or
    image processing, sized apart from the app servers. A section on GPU
    servers is welcome.
 
 ## `watchdog-checks/`
 
-1. **`http-endpoint-latency`** (Stack, Solo): response time, HTTP status,
-   and TLS for a list of extra addresses, such as an API or an admin page,
-   from settings under `custom:`.
-2. **`outside-service-reachability`** (Stack, Solo): checks that the outside
-   services the app depends on, such as a payment or email provider, answer
-   from the server.
+*(No open items right now — `http-endpoint-latency` and `outside-service-reachability` are now in `watchdog-checks/`.)*
 
 ## `providers/`
 
@@ -55,5 +47,4 @@ host. Link that change from the recipe's pull request.
    changes it needed.
 2. **New framework guides:** Phoenix (Elixir), Spring Boot (Java), and
    ASP.NET Core, each with an example app that meets the app contract.
-3. **New migration guides:** from Google Cloud Run, AWS Elastic Beanstalk,
-   and Azure App Service.
+3. **New migration guides:** from AWS Elastic Beanstalk and Azure App Service.

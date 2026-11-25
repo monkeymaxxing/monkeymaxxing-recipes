@@ -117,6 +117,7 @@ version, and how:
 
 | Recipe | What it does | Works with | Checked |
 | --- | --- | --- | --- |
+| [Add a Meilisearch search server](services/meilisearch-search-pool.md) | Adds a private Meilisearch server that your apps reach over WireGuard, with MMWatchdog checks. Postgres stays the only source of truth, so the search index is rebuilt from Postgres and needs no backup. | Stack | Not checked yet |
 | [Add a Redis cache](services/redis-cache-pool.md) | Adds private Redis cache servers that your app reaches over WireGuard, with MMWatchdog checks. Redis keeps no data that needs a backup. | Stack | 2026-11-21, on Stack v0.3.0: read and reviewed |
 | [Run scheduled app tasks with systemd timers](services/scheduled-tasks.md) | Runs your app's own commands on a schedule, such as a nightly cleanup, in a one-off container of the live release, on one server, with MMWatchdog checks for failed or missed runs. | Stack, Solo | 2026-11-23, on Stack v0.3.1 and Solo v0.1.0: tried on a test system |
 | [Add a Redis cache sidecar on Solo](services/solo-redis-sidecar.md) | Runs Redis as a cache in a locked-down container on solo01, on 127.0.0.1 only, with MMWatchdog checks. Redis keeps no data that needs a backup. | Solo | 2026-11-23, on Solo v0.1.0: tried on a test system |
@@ -129,6 +130,8 @@ version, and how:
 | --- | --- | --- | --- |
 | [Watch Postgres background job queues](watchdog-checks/background-job-queue.md) | Adds MMWatchdog checks that warn when jobs pile up in a Postgres-backed job queue, such as Solid Queue, GoodJob, Oban, or pg-boss, or wait too long to start. | Stack, Solo | 2026-11-23, on Stack v0.3.1 and Solo v0.1.0: tried on a test system |
 | [Watch TLS certificates and DNS records](watchdog-checks/domain-and-tls-expiry.md) | Adds MMWatchdog checks that warn before a TLS certificate expires and warn when a public DNS answer changes. | Stack, Solo | 2026-11-21, on Stack v0.3.0 and Solo v0.1.0: read and reviewed |
+| [Watch the response time of extra web addresses](watchdog-checks/http-endpoint-latency.md) | Adds MMWatchdog checks that warn when extra web addresses, such as an API or an admin status page, answer too slowly, with the wrong HTTP status code, or with a certificate that is not valid. | Stack, Solo | Not checked yet |
+| [Check that outside services answer from your servers](watchdog-checks/outside-service-reachability.md) | Adds MMWatchdog checks that warn when an outside service your app depends on, such as a payment or email provider, stops answering from the servers that run your app. | Stack, Solo | Not checked yet |
 | [Watch Postgres for table bloat and slow queries](watchdog-checks/postgres-bloat-and-slow-queries.md) | Adds MMWatchdog checks that warn when the apps' tables collect too many dead rows and when an app query is slow on average. | Stack, Solo | 2026-11-23, on Stack v0.3.1 and Solo v0.1.0: tried on a test system |
 
 ### Providers
@@ -170,6 +173,7 @@ About these guides: [migrations/README.md](migrations/README.md).
 | [Check whether a Base44 app can move](migrations/base44-feasibility.md) | Explains what a Base44 export leaves behind, so you can judge the work before you start. Based on the Base44 documentation only. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
 | [Move from a container platform you run yourself](migrations/from-any-container-platform.md) | Moves an app from a container platform you run yourself. The old database stays in use until the new app works. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
 | [Move from Bolt to your own system](migrations/from-bolt.md) | Moves an app built in Bolt and replaces the services Bolt supplied. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
+| [Move from Google Cloud Run to your own system](migrations/from-cloud-run.md) | Moves a Cloud Run app and its Google Cloud companions (Cloud SQL, Cloud Storage, Secret Manager, Cloud Scheduler, Cloud Tasks, Artifact Registry) to the Stack or Solo. | Stack, Solo | Not checked yet |
 | [Move from Coolify to your own system](migrations/from-coolify.md) | Moves an app from Coolify, with its settings, database, and stored files. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
 | [Move from Docker Compose to your own system](migrations/from-docker-compose.md) | Moves a Docker Compose app, with its user accounts, private uploads, and background jobs. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |
 | [Move from Dokku to your own system](migrations/from-dokku.md) | Moves a Dokku app with its workers, uploads, and scheduled jobs. The database moves last. | Stack, Solo | 2026-11-21, on Stack v0.3.0: read and reviewed |

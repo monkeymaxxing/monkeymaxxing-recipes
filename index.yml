@@ -1,6 +1,13 @@
 # The catalog of every recipe. Written by scripts/build_index.py from each recipe's frontmatter.
 # Never edit this file by hand: change the recipe, then run `python3 scripts/build_index.py`.
 recipes:
+  - id: "meilisearch-search-pool"
+    title: "Add a Meilisearch search server"
+    category: services
+    path: services/meilisearch-search-pool.md
+    applies_to: [stack]
+    summary: "Adds a private Meilisearch server that your apps reach over WireGuard, with MMWatchdog checks. Postgres stays the only source of truth, so the search index is rebuilt from Postgres and needs no backup."
+    author: "monkeymaxxing"
   - id: "redis-cache-pool"
     title: "Add a Redis cache"
     category: services
@@ -83,6 +90,20 @@ recipes:
       stack: "v0.3.0"
       solo: "v0.1.0"
     vetted_method: review-only
+  - id: "http-endpoint-latency"
+    title: "Watch the response time of extra web addresses"
+    category: watchdog-checks
+    path: watchdog-checks/http-endpoint-latency.md
+    applies_to: [stack, solo]
+    summary: "Adds MMWatchdog checks that warn when extra web addresses, such as an API or an admin status page, answer too slowly, with the wrong HTTP status code, or with a certificate that is not valid."
+    author: "monkeymaxxing"
+  - id: "outside-service-reachability"
+    title: "Check that outside services answer from your servers"
+    category: watchdog-checks
+    path: watchdog-checks/outside-service-reachability.md
+    applies_to: [stack, solo]
+    summary: "Adds MMWatchdog checks that warn when an outside service your app depends on, such as a payment or email provider, stops answering from the servers that run your app."
+    author: "monkeymaxxing"
   - id: "postgres-bloat-and-slow-queries"
     title: "Watch Postgres for table bloat and slow queries"
     category: watchdog-checks
@@ -304,6 +325,13 @@ recipes:
     vetted_against:
       stack: "v0.3.0"
     vetted_method: review-only
+  - id: "from-cloud-run"
+    title: "Move from Google Cloud Run to your own system"
+    category: migrations
+    path: migrations/from-cloud-run.md
+    applies_to: [stack, solo]
+    summary: "Moves a Cloud Run app and its Google Cloud companions (Cloud SQL, Cloud Storage, Secret Manager, Cloud Scheduler, Cloud Tasks, Artifact Registry) to the Stack or Solo."
+    author: "monkeymaxxing"
   - id: "from-coolify"
     title: "Move from Coolify to your own system"
     category: migrations
