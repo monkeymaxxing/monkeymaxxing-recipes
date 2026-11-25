@@ -1,12 +1,33 @@
 # The catalog of every recipe. Written by scripts/build_index.py from each recipe's frontmatter.
 # Never edit this file by hand: change the recipe, then run `python3 scripts/build_index.py`.
 recipes:
+  - id: "clickhouse-analytics-pool"
+    title: "Add a ClickHouse analytics server"
+    category: services
+    path: services/clickhouse-analytics-pool.md
+    applies_to: [stack]
+    summary: "Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore check, and MMWatchdog checks."
+    author: "monkeymaxxing"
+  - id: "media-worker-pool"
+    title: "Add media worker servers for heavy jobs"
+    category: services
+    path: services/media-worker-pool.md
+    applies_to: [stack]
+    summary: "Adds a pool of media worker servers that run the app's heavy jobs, such as video transcoding or large image and PDF rendering, apart from the ordinary background jobs, with an optional GPU. The servers keep no data, so they need no backup."
+    author: "monkeymaxxing"
   - id: "meilisearch-search-pool"
     title: "Add a Meilisearch search server"
     category: services
     path: services/meilisearch-search-pool.md
     applies_to: [stack]
     summary: "Adds a private Meilisearch server that your apps reach over WireGuard, with MMWatchdog checks. Postgres stays the only source of truth, so the search index is rebuilt from Postgres and needs no backup."
+    author: "monkeymaxxing"
+  - id: "plausible-analytics"
+    title: "Add Plausible web analytics"
+    category: services
+    path: services/plausible-analytics.md
+    applies_to: [stack]
+    summary: "Runs Plausible Community Edition on a private analytics server behind your Cloudflare Tunnel, with its accounts in your existing Postgres and its events in ClickHouse, backed up every night to a locked Backblaze B2 bucket, and with MMWatchdog checks."
     author: "monkeymaxxing"
   - id: "redis-cache-pool"
     title: "Add a Redis cache"
@@ -314,6 +335,13 @@ recipes:
     vetted_against:
       stack: "v0.3.0"
     vetted_method: review-only
+  - id: "from-azure-app-service"
+    title: "Move from Azure App Service to your own system"
+    category: migrations
+    path: migrations/from-azure-app-service.md
+    applies_to: [stack, solo]
+    summary: "Moves an Azure App Service app and its Azure companions (Azure Database for PostgreSQL Flexible Server, Blob Storage, Service Bus and WebJobs, Key Vault, deployment slots, and Front Door or Application Gateway) to the Stack or Solo."
+    author: "monkeymaxxing"
   - id: "from-bolt"
     title: "Move from Bolt to your own system"
     category: migrations
@@ -376,6 +404,13 @@ recipes:
     vetted_against:
       stack: "v0.3.0"
     vetted_method: review-only
+  - id: "from-elastic-beanstalk"
+    title: "Move from AWS Elastic Beanstalk to your own system"
+    category: migrations
+    path: migrations/from-elastic-beanstalk.md
+    applies_to: [stack, solo]
+    summary: "Moves an Elastic Beanstalk app, its web and worker environments, and its AWS companions (RDS PostgreSQL, S3, SQS, Parameter Store or Secrets Manager, the load balancer, and Route 53) to the Stack or Solo."
+    author: "monkeymaxxing"
   - id: "from-firebase"
     title: "Move from Firebase to your own system"
     category: migrations

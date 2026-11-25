@@ -100,26 +100,39 @@ Be honest about the other side:
 - **Very quiet apps can be cheaper on Cloud Run.** An app with almost no
   traffic and no Cloud SQL can stay inside Cloud Run's free tier. Most of a
   typical bill is Cloud SQL, not Cloud Run.
-- **Your servers do not grow by themselves.** Cloud Run adds instances in
-  seconds. On the Stack, a traffic spike beyond the app servers' capacity
-  needs another app server, which the coding agent adds with your approval
-  (the Stack's `add_an_app_server_for_the_load`). Size for the busiest
-  hour, with 30% to spare.
+- **Scaling takes minutes, not seconds.** Cloud Run adds instances in
+  seconds and scales to zero when idle. On the Stack, the triage agent can
+  add and remove app servers automatically within your team's growth limits
+  (or ask you first, depending on your triage rules), and each new server
+  takes a few minutes to come up. Size for the busiest hour, with 30% to
+  spare.
 - **You run the database.** The Stack and Solo set up the backups, the
-  restore drills, and the alerts, but the servers are in your account, and
-  a person approves database updates.
+  restore drills, and the alerts, and on the Stack automatic weekly
+  maintenance updates and switches over database servers when there are
+  two. On a lone database server (and on Solo), reboots wait for a person
+  (with a reminder after 30 days on the Stack), and the servers live in
+  your account.
 
 ## Collect the source facts
 
 Before you change anything, save what Google Cloud runs, in a protected
-inventory directory outside Git:
+inventory directory outside Git. Project only env var names and
+`valueFrom.secretKeyRef` — never dump raw `env:` values, because a
+`DATABASE_URL` or API key stored as a plain env var would land in the
+coding agent's log:
 
 ```sh
 umask 077
 mkdir -p /secure/cloud-run-inventory && cd /secure/cloud-run-inventory
-gcloud run services list --format=json > services.json
-gcloud run services describe "$SERVICE" --region "$REGION" --format=export > service-"$SERVICE".yaml
-gcloud run jobs list --format=json > jobs.json
+gcloud run services list \
+  --format='json(metadata.name,metadata.labels,status.url,spec.template.spec.containerConcurrency,spec.template.spec.timeoutSeconds,spec.template.spec.containers[].image,spec.template.spec.containers[].resources,spec.template.spec.containers[].env[].name,spec.template.spec.containers[].env[].valueFrom)' \
+  > services.json
+gcloud run services describe "$SERVICE" --region "$REGION" \
+  --format='yaml(metadata.name,metadata.annotations,spec.template.metadata.annotations,spec.template.spec.containerConcurrency,spec.template.spec.timeoutSeconds,spec.template.spec.containers[].image,spec.template.spec.containers[].ports,spec.template.spec.containers[].resources,spec.template.spec.containers[].livenessProbe,spec.template.spec.containers[].startupProbe,spec.template.spec.containers[].env[].name,spec.template.spec.containers[].env[].valueFrom)' \
+  > service-"$SERVICE".yaml
+gcloud run jobs list \
+  --format='json(metadata.name,spec.template.spec.template.spec.containers[].image,spec.template.spec.template.spec.containers[].command,spec.template.spec.template.spec.containers[].args,spec.template.spec.template.spec.containers[].resources,spec.template.spec.template.spec.containers[].env[].name,spec.template.spec.template.spec.containers[].env[].valueFrom)' \
+  > jobs.json
 gcloud sql instances describe "$SQL_INSTANCE" --format=json > sql-instance.json
 gcloud scheduler jobs list --location "$REGION" --format=json > scheduler-jobs.json
 gcloud tasks queues list --location "$REGION" --format=json > task-queues.json
@@ -133,9 +146,13 @@ gcloud run domain-mappings list --region "$REGION" --format=json > domain-mappin
 gcloud compute networks vpc-access connectors list --region "$REGION" --format=json > vpc-connectors.json
 ```
 
-Repeat for each region and service the app uses. These commands save
-names and settings, never secret values: `gcloud secrets list` lists names
-only.
+Repeat for each region and service the app uses. These commands save names,
+settings, and secret references, never env var or secret values:
+`gcloud secrets list` lists names only, and the `run` projections omit
+plain env var `value` fields. If the app needs non-secret plain env var
+values from Cloud Run, the person reads them in the Google Cloud console
+and puts them into `env:` in `mmx_project_settings.yml` (or puts secret
+values straight into the vault at a hidden prompt).
 
 From the saved files and the code, record:
 
@@ -345,7 +362,7 @@ how long that is.
    ```sh
    # On solo01, as root:
    runuser -u postgres -- pg_restore --no-owner --no-acl --role=shop --exit-on-error \
-     --dbname=shop /root/cloud-sql-shop.dump
+     --dbname=shop < /root/cloud-sql-shop.dump
    ```
 
    `--role=shop` makes the app's own role the owner of every restored

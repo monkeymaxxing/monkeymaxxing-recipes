@@ -249,6 +249,16 @@ systems repository's `AGENTS.md`.
 
 ## Apply steps
 
+> [!WARNING]
+> **This recipe adds a new server and a vault key**, and changes three
+> team-owned files outside the extension block: the app's `apps:` entry in
+> `mmx_project_settings.yml`, `app_secrets:` lines in
+> `playbooks/every_server.yml`, and `software_outside_the_distribution.yml`.
+> The coding agent tells the person all of this, with the new server's
+> monthly price, and waits for yes before it starts. It touches no
+> `sudoers`, no `ssh/`, and no file that the Stack's systems desk update
+> (`ssh desk01-update`) watches.
+
 Read the [Add a new kind of server pool](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_new_kind_of_server_pool.md)
 procedure in your systems repository first: this recipe is its six
 decisions, written out for Meilisearch. Then follow it, section by section.

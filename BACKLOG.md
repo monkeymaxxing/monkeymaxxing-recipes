@@ -10,14 +10,7 @@ the same recipe. Then follow [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## `services/`
 
-1. **`plausible-analytics`** (Stack): Plausible needs ClickHouse beside
-   Postgres. Cover the ClickHouse data's backup to locked storage, and a
-   restore check.
-2. **`clickhouse-analytics-pool`** (Stack): a ClickHouse pool for event
-   data, with locked offsite backups and a restore proof.
-3. **`media-worker-pool`** (Stack): a pool for heavy jobs such as video or
-   image processing, sized apart from the app servers. A section on GPU
-   servers is welcome.
+*(No open items right now — `plausible-analytics`, `clickhouse-analytics-pool`, and `media-worker-pool` are now in `services/`.)*
 
 ## `watchdog-checks/`
 
@@ -47,4 +40,3 @@ host. Link that change from the recipe's pull request.
    changes it needed.
 2. **New framework guides:** Phoenix (Elixir), Spring Boot (Java), and
    ASP.NET Core, each with an example app that meets the app contract.
-3. **New migration guides:** from AWS Elastic Beanstalk and Azure App Service.
