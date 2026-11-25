@@ -114,17 +114,18 @@ normal Postgres backups.
   WireGuard connection.
 - **Check group name:** `custom_background_job_queue`. It uses underscores
   only and matches `^[a-z0-9_]+$`, so on the Stack the triage agent can run
-  `sudo mmwatchdog check-now custom_background_job_queue`.
-- **Alerts:** every check has `alert_severity: warn`. A warn tells a person
-  during the day and wakes nobody. Late jobs hurt, but rarely enough to wake
-  someone. A team whose jobs take card payments may raise one check to `sos`.
-  While the core check `postgres/postgres_answers` fails, these checks send no
-  alert of their own.
+  `sudo mmwatchdog check-now custom_background_job_queue --count-as-scheduled-run`.
+- **Alerts:** every check has `alert_severity: warn`. A warn wakes nobody. On
+  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
+  warning, then sends it to the team's contact methods. Late jobs hurt, but
+  rarely enough to wake someone. A team whose jobs take card payments may
+  raise one check to `sos`. While the core check `postgres/postgres_answers`
+  fails, these checks send no alert of their own.
 
 ## Apply steps
 
 The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-desk review watches, and changes no core file. The coding agent does not need
+systems desk update (`ssh desk01-update`) watches, and changes no core file. The coding agent does not need
 to stop for any of them.
 
 The coding agent adapts these values to the team's system:

@@ -245,7 +245,7 @@ Every mapping needs a `rails_portal` entry.
 Use the reviewed full commit tag and distinct HTTPS host names.
 Create proxied CNAME records to the existing tunnel IDs.
 The inventory renders locally managed tunnel ingress to Caddy.
-Preserve existing routes and protect staging through Cloudflare Access.
+Preserve existing routes. The Stack's [Add staging01](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_staging01.md) procedure puts the staging host names behind Cloudflare Access.
 Check that cache rules cover the new host names.
 
 Run `mmx validate` in the systems repository.

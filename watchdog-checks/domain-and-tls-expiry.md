@@ -90,14 +90,16 @@ for every check.
 - **Check group name:** `custom_domain_tls`. It uses underscores only and
   matches `^[a-z0-9_]+$`, so on the Stack the triage agent can run
   `sudo mmwatchdog check-now custom_domain_tls --count-as-scheduled-run`.
-- **Alerts:** every check has `alert_severity: warn`. A warn tells a person
-  during the day and wakes nobody. A certificate that expires in 14 days is
-  no reason to wake someone.
+- **Alerts:** every check has `alert_severity: warn`. A warn wakes nobody. On
+  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
+  warning, then sends it to the team's contact methods. A certificate that
+  expires in 14 days is no reason to wake someone.
 
 ## Apply steps
 
 The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-desk review watches. The coding agent does not need to stop for any of them.
+systems desk update (`ssh desk01-update`) watches. The coding agent does not
+need to stop for any of them.
 
 Use `example.com` names below. The coding agent adapts these values to the
 team's system:

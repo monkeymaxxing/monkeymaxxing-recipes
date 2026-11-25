@@ -116,15 +116,17 @@ they answer the same questions:
    fixed version and check its SHA-256 before use. Never `curl | sh`.
 6. **No weaker defenses.** A recipe never weakens the firewall, AppArmor,
    monitoring, or backups. If it must touch vault keys, `sudoers`, `ssh/`,
-   or a file that the Stack's desk review (`ssh desk01-review`) watches, it
-   says so at the top of `## Apply steps`, and the coding agent stops to ask.
+   or a file that the Stack's systems desk update (`ssh desk01-update`)
+   watches, it says so at the top of `## Apply steps`, and the coding agent
+   stops to ask.
 7. **Check file names.** Each MMWatchdog check file a recipe adds is named
    `custom_<name>.yml` and matches `^[a-z0-9][a-z0-9_-]*\.yml$`, so it never
    collides with a core check file.
 8. **Check group names.** Each check group name in that file matches
-   `^[a-z0-9_]+$`: underscores, never hyphens. That is the only shape the
-   Stack's triage agent may run with `mmwatchdog check-now`. Start group
-   names with `custom_` too, so they never collide with a core group.
+   `^[a-z0-9_]+$`: underscores, never hyphens. That is the only shape that
+   the Stack's sudo rule lets the triage agent run, as
+   `mmwatchdog check-now NAME --count-as-scheduled-run`. Start group names
+   with `custom_` too, so they never collide with a core group.
 9. **Use the extension slots.** Fleet stages go between the
    `# --- Custom extensions ---` boundary lines (`playbooks/every_server.yml`
    in the Stack, `playbooks/solo_server.yml` in Solo). Settings go under

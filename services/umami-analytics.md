@@ -168,7 +168,8 @@ All four send a `warn` alert: the site works without analytics. Change
 > block. It also changes the core's `cloudflared_config.yml` and adds a
 > public address. The coding agent tells the person all of this, and waits
 > for yes, before it starts. It touches no `sudoers`, no `ssh/`, no firewall
-> rule, and no file that the Stack's desk review watches.
+> rule, and no file that the Stack's systems desk update (`ssh desk01-update`)
+> watches.
 
 **The coding agent adapts these values:** the host name
 (`analytics.example.com`, in a domain that is already at Cloudflare), the
@@ -686,7 +687,10 @@ Applications, **before** the DNS record exists:
 
 1. A self-hosted application for `analytics.example.com`, all paths, with
    an Allow policy for the team's email addresses. Only the team then
-   reaches the sign-in page and the reports.
+   reaches the sign-in page and the reports. Set the application's session
+   duration to 30 days (`720h`) and allow the same sign-in methods as the
+   Stack's private pages (Passkeys and One-time PIN). Cloudflare's default
+   session lasts 24 hours.
 2. A second self-hosted application for the same host name, with the paths
    `script.js`, `api/send`, and `api/heartbeat`, and a Bypass policy for
    Everyone. Visitors' browsers load the script and send their page views

@@ -123,7 +123,8 @@ such as the backups.
 ## Apply steps
 
 This recipe touches none of the vault's keys, `sudoers`, `ssh/`, the
-firewall, or the files that the Stack's desk review watches.
+firewall, or the files that the Stack's systems desk update (`ssh desk01-update`)
+watches.
 
 **The coding agent adapts these values:** each task's `name`, `app`,
 `command`, `on_calendar`, `max_age_hours`, and `timeout_seconds`, and on the

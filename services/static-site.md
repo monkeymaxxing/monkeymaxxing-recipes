@@ -117,8 +117,9 @@ want it on the servers you already run, behind the tunnel you already have.
 ## Apply steps
 
 This recipe touches none of the vault's keys, `sudoers`, `ssh/`, or the files
-that the systems desk review watches. It changes one core file, as the
-section above says: the coding agent tells the person so before it starts.
+that the Stack's systems desk update (`ssh desk01-update`) watches. It changes
+one core file, as the section above says: the coding agent tells the person so
+before it starts.
 
 The coding agent adapts these values to the team's system:
 

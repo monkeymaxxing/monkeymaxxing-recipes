@@ -198,7 +198,7 @@ the same user, runs the `personal-token` command again, and then deletes the old
 and the person deletes the old key. When a person leaves, the person who stays deletes the leaving person's
 IAM user; `util01`'s key keeps working.
 
-When the team moves its servers away from EC2, the desk review that changes
+When the team moves its servers away from EC2, the desk update that changes
 `systems_desk_provider_api_authentication` deletes `/etc/systems-desk/provider-api-signing-credential.json`
 from the desk, and once EC2 holds no server of the system, the person deletes every IAM user of the system
 ([Move the servers to another provider](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_the_servers_to_another_provider.md), step 6).

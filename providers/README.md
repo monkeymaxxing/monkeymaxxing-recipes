@@ -25,9 +25,13 @@ function and those five scripts, written for that provider's API. The Stack's
 explains the shared rules, including how the person types the provider key
 on the laptop.
 
-Your coding agent copies the guide for the chosen provider into
-`provider_guides/` in your systems repository, then writes your scripts
-from it.
+Your coding agent reads the guide for the chosen provider at a pinned
+commit of this repository, never at `main`, as the Stack's
+[Using a recipe](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/AGENTS.md#using-a-recipe)
+says. The coding agent copies the guide into `provider_guides/` in your
+systems repository as `<provider>.md`, then writes your scripts from the guide. Once copied, a link in
+the guide to a Stack template file means the matching file in your systems
+repository.
 
 ## Script tests
 

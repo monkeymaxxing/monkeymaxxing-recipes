@@ -75,13 +75,19 @@ the price, before it creates the server.
 
 **Ongoing work:**
 
-- Debian security updates install by themselves. A new kernel needs a reboot,
-  which `reboot_servers_after_updates` does in your weekly maintenance
-  window. Because `cache001` is the only server of its pool, it reboots only
-  inside that window. A reboot empties the cache, so for a few minutes the
-  apps read from Postgres again. To reboot it outside the window, add
+- Debian security updates install by themselves. A new kernel needs a reboot.
+  Because `cache001` is the only server of its pool, the Stack's automatic
+  weekly maintenance never reboots it: the maintenance reboots only the
+  servers of a pool of two or more. MMWatchdog's `no_reboot_waits` check
+  warns after 30 days that a reboot waits on `cache001`. Then the coding
+  agent runs
+  `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`
+  inside the maintenance window (`maintenance_window` in
+  `mmx_project_settings.yml`, Wednesday 03:00 UTC for 120 minutes by default).
+  A reboot empties the cache, so for a few minutes the apps read from
+  Postgres again. To reboot `cache001` outside the window, add
   `--var reboot_the_only_server_of_a_pool_outside_the_maintenance_window=true`
-  to `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`.
+  to the same command.
 - A Debian security update to `redis-server` restarts Redis, and a restart
   empties the cache, the same as a reboot does. Expect a short rise in
   Postgres reads when it happens.
@@ -171,9 +177,10 @@ and the triage agent may run `mmwatchdog check-now` on them:
   from the jobs servers' limits.
 
 **Files that stay as they are.** The recipe touches no vault key but its own,
-no `sudoers`, no `ssh/`, and no file that the desk review (`ssh desk01-review`)
-watches, so the coding agent has no reason to stop and ask for those. It does
-change two things that the team owns, outside the extension block: the app's
+no `sudoers`, no `ssh/`, and no file that the systems desk update
+(`ssh desk01-update`) watches, so the coding agent has no reason to stop and
+ask for those. It does change two things that the team owns, outside the
+extension block: the app's
 entry under `apps:` in `mmx_project_settings.yml`, and three lines in the
 `app_secrets:` lists of `playbooks/every_server.yml` (step 3). A later Stack
 upgrade merges `every_server.yml` with `--3way`, so those lines survive unless

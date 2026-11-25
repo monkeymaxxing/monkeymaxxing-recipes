@@ -129,10 +129,12 @@ normal check readings.
   (`operating_procedures/send_reads_to_replicas.md`) reports its slow reads.
 - **Check group name:** `custom_postgres_bloat_and_slow_queries`. It uses
   underscores only and matches `^[a-z0-9_]+$`, so on the Stack the triage
-  agent can run `sudo mmwatchdog check-now custom_postgres_bloat_and_slow_queries`.
-- **Alerts:** both checks have `alert_severity: warn`. A warn tells a person
-  during the day and wakes nobody. Dead rows and slow queries get worse over
-  days. Neither is a reason to wake someone. While the core check
+  agent can run
+  `sudo mmwatchdog check-now custom_postgres_bloat_and_slow_queries --count-as-scheduled-run`.
+- **Alerts:** both checks have `alert_severity: warn`. A warn wakes nobody. On
+  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
+  warning, then sends it to the team's contact methods. Dead rows and slow
+  queries get worse over days. Neither is a reason to wake someone. While the core check
   `postgres/postgres_answers` fails, these checks send no alert of their own.
 
 ## Apply steps
@@ -149,7 +151,7 @@ restarts `postgresql@17-main` once. It edits no core file. The coding agent
 tells the person about the short restart before running it.
 
 The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-desk review watches.
+systems desk update (`ssh desk01-update`) watches.
 
 The coding agent adapts these values to the team's system:
 

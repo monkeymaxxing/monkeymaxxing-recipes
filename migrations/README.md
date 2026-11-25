@@ -19,7 +19,7 @@ Each migration needs separate service exports, ownership checks and a rehearsal 
 
 ### Leaving a platform you run yourself
 
-These guides move the app first, while it still uses the old database over WireGuard, then move PostgreSQL last by logical replication through the Stack's [Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md) procedure. The final write pause is a few seconds. Start with the [shared container guide](from-any-container-platform.md).
+These guides move the app first, while it still uses the old database over WireGuard, then move PostgreSQL last by logical replication through the Stack's [Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md) procedure. The final write pause is short. Its length depends on replication lag and large-object data, so each rehearsal measures it. Start with the [shared container guide](from-any-container-platform.md).
 
 - [Docker Compose](from-docker-compose.md): resolve production overrides and secret files, convert local uploads, and move a PostgreSQL 15 volume onto the Stack's PostgreSQL 17.
 - [Coolify](from-coolify.md): recover settings Coolify holds outside Git through its API, stop its scheduler and webhooks, and publish the database on WireGuard only.
