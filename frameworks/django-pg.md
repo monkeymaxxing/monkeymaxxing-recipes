@@ -13,58 +13,56 @@ vetted_method: live-checkpoint
 
 # Run Django with PostgreSQL
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-Django does not read `DATABASE_URL` itself. This app uses psycopg 3's native
-connection-string parser instead of a generic URL parser.
-`portal/settings.py` retains every host, port, writable-server rule, and connection timeout.
-The Stack URL stays unchanged outside the app.
-All reads use the primary so accounts, sessions, and records reflect recent writes.
-`DATABASE_READ_URL` is used only by the explicit replica report command below. HTTP reads stay on the primary.
+Django doesn't parse `DATABASE_URL` natively. Instead of using a generic URL parser, this example
+uses psycopg 3's own connection-string parser in `portal/settings.py` so every host, port,
+writable-server rule, and connection timeout from the Stack's `DATABASE_URL` stays intact without
+modifying the URL outside the app. All HTTP reads stay on the primary so accounts, sessions, and
+records reflect recent writes immediately; `DATABASE_READ_URL` is used only by the explicit replica
+report command below.
 
-Gunicorn starts `WEB_CONCURRENCY` worker processes with four threads each by default.
-Django retains at most one connection per active thread for up to 600 seconds.
-Connection health checks run before reuse. Failed view queries close the connection.
-A later request opens a connection and selects the writable server again.
-Budget connections for both releases, every app server, and each separate job process.
+Gunicorn starts `WEB_CONCURRENCY` worker processes with four threads each by default, and Django
+keeps at most one database connection per active thread for up to 600 seconds. Connection health
+checks run before reuse, and a failed view query closes its connection so the next request opens a
+fresh one and selects the writable primary again. Budget connections for both overlapping releases
+during a deploy, every app server, and each separate jobs process.
 
-`bin/portal migrate` serializes migration runners with a transaction advisory lock.
-Django records ordered migrations in `django_migrations`.
-The supplied migrations are transactional. Migration 2 preserves a database default
-for the new description column so the previous title-only SQL shape keeps working.
-The Stack runs the migration command once before replacing web and job containers.
+`bin/portal migrate` serializes concurrent migration runners with a transaction advisory lock, and
+Django records ordered migrations in `django_migrations`. Both supplied migrations are
+transactional: migration 2 keeps a database default on the new `description` column so the previous
+release's title-only inserts keep working during a rolling deploy or rollback. The Stack runs the
+migration command once before replacing web and job containers.
 
-The report queue holds a row lock through report completion using `SKIP LOCKED`.
-Concurrent workers skip locked rows. A stopped worker leaves unfinished work available.
-The queue uses no external broker and needs no dedicated PostgreSQL session.
+The report queue claims rows with `FOR UPDATE SKIP LOCKED` and holds the row lock until the report
+commits. Concurrent workers skip locked rows, and a stopped worker releases its lock so another
+worker picks up the unfinished report. There is no external broker and no dedicated PostgreSQL
+session.
 
-`collectstatic` builds fingerprinted CSS into `/app/staticfiles`.
-WhiteNoise serves the compiled files through Gunicorn.
-Set the Stack's `asset_directory` to `/app/staticfiles` so previous-release assets remain available.
-Build assets before publishing the image. Never run `collectstatic` in web startup.
+`collectstatic` builds fingerprinted CSS into `/app/staticfiles`, and WhiteNoise serves those files
+through Gunicorn. Set the Stack's `asset_directory` to `/app/staticfiles` so assets from the
+previous release stay available during a deploy. Always build assets in the image before publishing
+- never run `collectstatic` at web startup.
 
-Django uses native password hashing and PostgreSQL-backed sessions.
-Every app instance of one environment needs the same `SECRET_KEY`.
-Secure cookies require public HTTPS. Every mutation requires the exact configured Origin.
-The Origin check replaces Django's form-token middleware for this same-origin API.
+Django uses its built-in password hashing and PostgreSQL-backed sessions, and every container in an
+environment must share the same `SECRET_KEY`. Secure cookies require public HTTPS, and every
+mutation requires an `Origin` header matching `APP_ORIGIN` (replacing Django's form-token
+middleware for this same-origin API).
 
-Database failures are visible. The app never automatically replays a failed HTTP mutation.
-A failed reply can follow a successful commit, so inspect saved records before resubmitting.
-View-level database failures return 503. Framework session-response failures can return 500.
-The driver and framework establish fresh connections for later requests.
+Database errors are surfaced directly rather than retried: the app never replays a failed HTTP
+mutation automatically, because a dropped reply can still follow a committed write - inspect saved
+records before resubmitting. View-level database failures return HTTP 503, while framework
+session-response failures can return HTTP 500; later requests open fresh connections automatically.
 
-This guide prepares another app on an existing Stack system.
-The [test record](django-pg/testing.md) distinguishes measured local checks from remaining live proof.
+This guide prepares an additional app on an existing Stack system. The
+[test record](django-pg/testing.md) separates what was verified locally from what still requires
+live Stack proof.
 
 ## Copy and build
 
-Copy [the app directory](django-pg/) into your app repository.
-Use Python 3.12 or newer and the supplied `requirements.txt` on a Linux build host.
-The pinned binary psycopg wheel supplies libpq for the supported build architecture.
-Run commands from the copied app directory:
+Copy [the app directory](django-pg/) into your app repository. Use Python 3.12 or newer with the
+supplied `requirements.txt` on a Linux build host (the pinned binary psycopg wheel bundles libpq for
+the supported build architecture). Run the commands below from the copied app directory:
 
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/django-portal-venv"
@@ -73,9 +71,9 @@ export PIP_CACHE_DIR="${TMPDIR:-/tmp}/django-portal-pip"
 python -m pip install -r requirements.txt
 ```
 
-Keep the virtual environment active for every local app command.
-Keep credentials in your secret store or protected process environment.
-Never commit credential values or store shared credentials in the copied repository.
+Keep the virtual environment active for every local command, and store credentials in your secret
+store or a protected process environment - never commit secrets or put shared credentials in the
+copied repository.
 
 | Variable | Required value |
 | --- | --- |
@@ -90,13 +88,12 @@ Never commit credential values or store shared credentials in the copied reposit
 | `APP_ENV` | `development` or `staging` for synthetic seeding |
 | `FIXTURE_PASSWORD` | Runtime seed/check password, 12 to 72 bytes |
 
-Generate `SECRET_KEY` with `python -c 'import secrets; print(secrets.token_urlsafe(64))'`.
-Send the value directly to your secret store. Do not put the value in a report.
-The browser requires HTTPS for the Secure session cookie.
-Direct private HTTP tests explicitly send the cookie.
-All mutations require an `Origin` header exactly equal to `APP_ORIGIN`.
+Generate `SECRET_KEY` with `python -c 'import secrets; print(secrets.token_urlsafe(64))'` and store
+it directly in your secret store rather than pasting it into logs or reports. Browsers require HTTPS
+for the Secure session cookie (direct private HTTP tests send the cookie explicitly), and every
+mutation requires an `Origin` header matching `APP_ORIGIN`.
 
-Compile assets, migrate once, and start web:
+Compile assets, run migrations once, and start the web server:
 
 ```sh
 python manage.py check
@@ -106,10 +103,9 @@ bin/portal migrate
 bin/portal web
 ```
 
-In another terminal with the protected environment, run `bin/portal jobs`.
-Open the HTTPS origin to register, manage records, upload private files, and request reports.
-Click **Refresh data and reports** to read completed output.
-The `/healthz` endpoint checks a real database connection.
+In another terminal with the same environment, run `bin/portal jobs`. Open the HTTPS origin to
+register, manage records, upload private files, and request reports, then click **Refresh data and
+reports** to view completed output. The `/healthz` endpoint verifies a live database connection.
 
 The image build runs `collectstatic` with a build-only key and no database credentials:
 
@@ -117,69 +113,61 @@ The image build runs `collectstatic` with a build-only key and no database crede
 podman build --tag ghcr.io/example/django-portal:REVIEWED_COMMIT .
 ```
 
-Replace `REVIEWED_COMMIT` with the full reviewed app commit.
-The image runs as UID 1000 and defaults to `bin/portal web`.
-The image has no entrypoint, so Stack migration and job commands replace the default command.
-Publish the reviewed image and verify its registry digest before changing server settings.
+Replace `REVIEWED_COMMIT` with the full reviewed app commit. The image runs as UID 1000, defaults to
+`bin/portal web`, and has no entrypoint so Stack migration and job commands can override the default
+command. Publish the reviewed image and verify its registry digest before changing server settings.
 
 ## Prove isolated services
 
-Use an empty PostgreSQL 17 database and a separate private test bucket.
-The database role must own its database and tables.
-The test runner needs Python 3 with psycopg 3 installed.
-The app virtual environment already supplies psycopg 3.
-No production data or customer credentials belong in this test.
+Use an empty PostgreSQL 17 database (owned by the app's database role) and a separate private test
+bucket, with no production data or customer credentials. The test runner needs Python 3 with
+psycopg 3, which the app virtual environment already includes.
 
-Supply the settings above, including `APP_ENV=staging`.
-Choose two unused ports:
+Supply the settings above, including `APP_ENV=staging`, and pick two unused ports:
 
 ```sh
 export TEST_WEB_PORTS=8071,8072
 python tests/services.py
 ```
 
-The runner applies migration 1, inserts title-only rows, and applies migration 2.
-The runner seeds twice, starts two web processes, and runs two report workers.
-Checks cover shared sessions, logout revocation, ownership, CRUD, exact document bytes,
-interrupted jobs, and graceful web/job shutdown. Synthetic rows remain for restore inspection.
-Child logs go under `${TEST_LOG_DIR:-/tmp}` and contain no passwords or cookies.
+The runner applies migration 1, inserts title-only rows, and applies migration 2. It then seeds
+twice, starts two web processes and two report workers, and verifies shared sessions, logout
+revocation, ownership, CRUD, exact document bytes, interrupted jobs, and graceful web and job
+shutdown. Synthetic rows stay in the database for restore inspection, and child logs are written
+under `${TEST_LOG_DIR:-/tmp}` with no passwords or cookies.
 
-An optional promotion command comes from `TEST_PROMOTE_ARGV`, a JSON command array.
-Use that setting only in an isolated environment where you own every dependent service.
-The command must stop the old primary and promote an existing synchronized standby.
-Keep the host list unchanged. The runner checks the surviving web process and existing session afterward.
-A restart alone does not prove primary selection.
+You can optionally supply `TEST_PROMOTE_ARGV` as a JSON command array in an isolated environment
+where you own every dependent service. That command must stop the old primary and promote a
+synchronized standby without changing the host list so the runner can verify that the surviving web
+process and existing session keep working (a restart alone doesn't prove primary selection).
 
 ## Synthetic staging data
 
-Run `bin/portal seed-test-data` twice before starting workers.
-Seeding requires `APP_ENV=development` or `APP_ENV=staging` and a runtime `FIXTURE_PASSWORD`.
-A rerun preserves saved passwords, records, documents, and jobs.
+Run `bin/portal seed-test-data` twice before starting workers. Seeding requires `APP_ENV=development`
+or `APP_ENV=staging` plus a runtime `FIXTURE_PASSWORD`, and rerunning it preserves existing
+passwords, records, documents, and jobs.
 
 | Account | Record title | Description | Document | Exact UTF-8 bytes |
 | --- | --- | --- | --- | --- |
 | `barbara@example.com` | Barbara invoice | First synthetic record | `barbara-note.txt` | `Barbara synthetic document` plus LF |
 | `michael@example.com` | Michael invoice | Second synthetic record | `michael-note.txt` | `Michael synthetic document` plus LF |
 
-Each account starts with one record, one document, and one pending report.
-Each completed report contains `record_count=1` plus LF before later CRUD checks add records.
-Django sessions use random cookie keys and signed data in PostgreSQL.
-Django stores password hashes in its native account table.
-Logout deletes the database session, including for requests reaching another app server.
+Each account starts with one record, one document, and one pending report; completed reports contain
+`record_count=1` plus LF before later CRUD checks add rows. Django stores random-key signed sessions
+in PostgreSQL and password hashes in its native account table, so logging out deletes the database
+session across all app servers.
 
-Uploads are private and limited to 8 MiB to bound memory and transfer duration.
-The database stores immutable object keys and SHA-256 checksums.
-A metadata failure can leave an unreferenced object. Reconcile saved keys before deleting any object.
-Never delete an object after an uncertain database commit.
-This hosting example excludes password recovery, email verification, and abuse controls.
-Public use needs ingress login limits.
+Uploads are private and capped at 8 MiB to bound memory and transfer time, with immutable object
+keys and SHA-256 checksums stored in PostgreSQL. If a metadata write fails, an unreferenced object
+can remain in R2 - reconcile saved keys before deleting anything, and never delete an object after
+an uncertain database commit. This example omits password recovery, email verification, and abuse
+controls; public deployments need login rate limits at ingress.
 
 ## Prepare an additional Stack app
 
-The coding agent edits the team's systems repository for this section.
-Inventory existing apps, databases, buckets, ports, image tags, and host names first.
-Reserve unused names and ports. The example uses `django_portal` and ports 8009/8010.
-Preserve all existing app entries and image tags.
+Your coding agent edits the team's systems repository for this section. First inventory existing
+apps, databases, buckets, ports, image tags, and host names, then reserve unused names and ports
+(this example uses `django_portal` and ports 8009/8010) while keeping all existing entries intact.
 
 Add under `vars.apps` in `mmx_project_settings.yml`:
 
@@ -214,12 +202,15 @@ django_portal:
       sql: SELECT count(*) = 2 FROM django_migrations WHERE app = 'portal' AND name IN ('0001_initial', '0002_record_descriptions')
 ```
 
-Create separate private staging and production buckets with scoped keys.
-Leave `R2_BUCKET` out of `env`: the Stack writes it from `production_uploads_r2_bucket`, and on staging01 from `staging_uploads_r2_bucket`, and `every_server` refuses `R2_BUCKET` in `env` or `staging_env`.
-Extend the upload-backup reader's bucket scope and enable uploads backups when needed.
-A database backup does not include uploaded object bytes.
+Create separate private staging and production buckets with scoped keys. Leave `R2_BUCKET` out of
+`env`: the Stack populates it from `production_uploads_r2_bucket` (and from
+`staging_uploads_r2_bucket` on `staging01`), and `every_server` rejects `R2_BUCKET` in `env` or
+`staging_env`. Extend the upload-backup reader's bucket scope and enable upload backups when needed,
+because database backups don't include uploaded object bytes.
 
-The setup (`set-up-outside-services`) makes the vault keys `django_portal_database_password` and `django_portal_<VARIABLE>` for each name in `secrets_from_vault`, and with staging01 their `staging_` copies. Nobody adds them by hand. Keep secret values out of Git.
+`set-up-outside-services` creates the vault keys `django_portal_database_password` and
+`django_portal_<VARIABLE>` for every entry in `secrets_from_vault` (plus `staging_` copies when
+`staging01` is configured). Nobody adds them by hand; keep secret values out of Git.
 
 Extend `database_passwords` in production's database role call in `playbooks/every_server.yml`:
 
@@ -244,25 +235,25 @@ django_portal_R2_ACCESS_KEY_ID: "{{ .secrets.django_portal_R2_ACCESS_KEY_ID }}"
 django_portal_R2_SECRET_ACCESS_KEY: "{{ .secrets.django_portal_R2_SECRET_ACCESS_KEY }}"
 ```
 
-For staging's `app_server` call, keep each left-hand name above.
-Use the corresponding `staging_django_portal_` vault key on each right-hand side.
-`env:` holds production's plain settings. With staging01, `staging_env:` gives staging its own address, as above, and `staging_uploads_r2_bucket` its own bucket; `every_server` refuses staging01 without them.
-Extend the app's mappings in `playbooks/end_connections_that_use_an_old_database_password.yml` using the existing app's pattern.
-The database password and all three app secrets need rotation mappings.
+For staging's `app_server` call, keep the same left-hand names and point each right-hand side at the
+corresponding `staging_django_portal_` vault key. `env:` holds production's plain settings, while
+`staging_env:` and `staging_uploads_r2_bucket` give `staging01` its own origin and bucket
+(`every_server` refuses `staging01` without them). Extend the app's mappings in
+`playbooks/end_connections_that_use_an_old_database_password.yml` following the existing app's
+pattern so the database password and all three app secrets have rotation mappings.
 
-In `inventories/servers.yml`, extend `deployed_image_tags.staging`,
-`deployed_image_tags.production`, `public_host_names.staging`, and `public_host_names.production`.
-Every mapping needs a `django_portal` entry.
-Use the reviewed full commit tag and distinct HTTPS host names.
-Create proxied CNAME records to the existing tunnel IDs.
-The inventory renders locally managed tunnel ingress to Caddy.
-Preserve existing routes. The Stack's [Add staging01](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_staging01.md) procedure puts the staging host names behind Cloudflare Access.
-Check that cache rules cover the new host names.
+In `inventories/servers.yml`, add `django_portal` entries to `deployed_image_tags.staging`,
+`deployed_image_tags.production`, `public_host_names.staging`, and `public_host_names.production`
+using the reviewed full commit tag and distinct HTTPS host names. Create proxied CNAME records
+pointing to the existing tunnel IDs (the inventory renders locally managed tunnel ingress to Caddy
+while keeping existing routes intact). The Stack's
+[Add staging01](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_staging01.md)
+procedure puts staging host names behind Cloudflare Access; also check that your cache rules cover
+the new host names.
 
-Run `mmx validate` in the systems repository.
-Review the changes before applying `every_server` through the existing procedure.
-The initial configuration can start the new app in every configured environment.
-Read MMX's result before continuing.
+Run `mmx validate` in the systems repository and review the diff before applying `every_server`
+through the normal procedure. Initial setup can start the new app in every configured environment,
+so read MMX's output before moving on.
 
 Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for later releases:
 
@@ -270,9 +261,8 @@ Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for later r
 ./server_management_scripts/run_mmx_on_util01 run deploy --var environment_name=staging
 ```
 
-The deploy affects the environment's configured releases.
-Check every app's requested tag before running a shared-environment deploy.
-Production deployment follows the operating procedure's approval step.
+A deploy affects every configured release in that environment, so verify all app tags before running
+a shared-environment deploy. Production deploys follow the operating procedure's approval step.
 
 ## Seed, switch, restore, and roll back
 
@@ -286,9 +276,9 @@ podman run --rm --network host \
   ghcr.io/example/django-portal:REVIEWED_COMMIT bin/portal seed-test-data
 ```
 
-Run the seed twice. Supply the password through the protected process environment.
-Verify exact fixture values and completed reports before further CRUD.
-From a host with application-network access, verify two app servers:
+Run the seed twice, passing `FIXTURE_PASSWORD` through the protected process environment, and check
+the fixture rows and completed reports before running further CRUD tests. From a host on the
+application network, verify two app servers:
 
 ```sh
 python3 tests/check_portal.py \
@@ -296,42 +286,41 @@ python3 tests/check_portal.py \
   --origin https://portal.example.com
 ```
 
-Repeat registration, editing, upload, download, reports, and logout in the HTTPS browser.
-Check labels, keyboard navigation, and stylesheet delivery.
-Keep web and job processes running during `switch_database_primary` in each direction.
-Record failed requests, process IDs, and time until a unique new write succeeds.
-Verify sessions, owned files, and jobs afterward. Never blindly replay a failed mutation.
-Repeat through transaction-mode PgBouncer when enabled.
+Repeat registration, editing, upload, download, reports, and logout in a real browser over HTTPS,
+checking form labels, keyboard navigation, and stylesheet loading. Keep web and job processes
+running during `switch_database_primary` in both directions, recording any failed requests, process
+IDs, and time until a new write succeeds. Verify sessions, owned files, and jobs afterward without
+replaying failed mutations, and repeat through transaction-mode PgBouncer if enabled.
 
-The first restore drill checks only `the_migrations_came_back` before app data exists.
-After seeding, save a manifest of accounts, password hashes, session rows, records,
-object keys/checksums, pending jobs, completed output, and migration versions.
-Compare restored rows to the manifest. Restore objects into an isolated bucket.
-Download every restored reference and compare bytes.
-Record recovery time and distinguish database recovery from whole-system recovery.
+Before any app data exists, the first restore drill only checks `the_migrations_came_back`. After
+seeding, save a manifest of accounts, password hashes, session rows, records, object keys and
+checksums, pending jobs, completed output, and migration versions. Compare restored rows against the
+manifest, restore objects into an isolated bucket, and download every restored object to verify its
+bytes. Record recovery time and distinguish database recovery from whole-system recovery.
 
-Rollback reuses the previous image while keeping the additive description migration.
-Verify a title-only insert and existing records after rollback.
-Test previous-release asset delivery through the Stack's mounted asset directory.
-Verify the actual running image on every app server.
+Rolling back reuses the previous image while keeping the additive description migration. Afterward,
+verify a title-only insert, existing records, previous-release asset delivery through the Stack's
+mounted asset directory, and the actual running image on every app server.
 
 ## Set the database connection budget
 
-Django keeps one PostgreSQL connection per active Gunicorn thread. The example defaults to four threads per worker.
-Set `WEB_THREADS=2` and `WEB_CONCURRENCY=1` for at most two web connections. The single jobs process uses one connection.
+Django holds one PostgreSQL connection per active Gunicorn thread (four threads per worker by
+default). Set `WEB_THREADS=2` and `WEB_CONCURRENCY=1` to cap web connections at two; the single jobs
+process uses one connection.
 
-On four eight-CPU servers, the default web concurrency and connection settings allow 132 connections, including jobs.
-A rolling release can raise that allowance to 260 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance one, steady use is at most three connections.
-A release overlapping both web generations allows five. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
-These figures are connection allowances, not measured request throughput.
+On four 8-CPU servers, the defaults allow 132 connections including jobs, and a rolling release can
+temporarily raise that ceiling to 260 while old and new web containers overlap. On one app server
+with a web cap of two and a jobs cap of one, steady-state use is at most three connections (five
+during deploy overlap). Add other apps, migrations, and system connections before comparing against
+PostgreSQL's capacity. These numbers are connection ceilings, not measured request throughput.
 
 ## Production admission check
 
-A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved record.
-The app ran on one app server, with a web allowance of two PostgreSQL connections and a jobs allowance of one.
-Web and jobs used direct multi-host PostgreSQL URLs. Both synthetic seed passes completed against real private R2 storage.
-This admission check does not prove database switchover, silent-primary loss, replica reads, PgBouncer, browser release overlap, or memory sizing.
+A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved
+record on one app server (web allowance two, jobs allowance one), using direct multi-host PostgreSQL
+URLs and real private R2 storage for both synthetic seed passes. This admission check doesn't by
+itself prove database switchover, unresponsive-primary failover, replica reads, PgBouncer, browser
+release overlap, or memory sizing.
 
 ## Replica aggregate and database disruptions
 
@@ -341,64 +330,88 @@ Run the administrative report command inside the app container with the Stack's 
 PYTHONPATH=. python scripts/replica_report.py
 ```
 
-Django provides a named connection and `.using("replica")`. psycopg/libpq selects the standby from the unchanged multi-host URL.
-The command prints `connection_purpose`, `database_server_address`, `is_replica`, and `record_count`.
-The `read` connection uses `DATABASE_READ_URL`. The `write` connection uses `DATABASE_URL`.
-The write connection reports the primary's role and count without changing data.
-A stale aggregate can use the replica. Account sessions, job reservations, and reads after a write keep the primary.
-The command is administrative because the aggregate includes all accounts.
-Do not expose the command as an unauthenticated HTTP endpoint.
+Django uses a named replica connection with `.using("replica")`, and psycopg/libpq picks the standby
+from the unchanged multi-host URL. The command prints `connection_purpose`,
+`database_server_address`, `is_replica`, and `record_count`: the `read` connection uses
+`DATABASE_READ_URL`, while the `write` connection uses `DATABASE_URL` to report the primary's role
+and count without modifying data. Stale aggregates can safely read from the replica, while account
+sessions, job reservations, and read-after-write queries stay on the primary. Because the aggregate
+spans all accounts, keep this command administrative and never expose it as an unauthenticated HTTP
+endpoint.
 
-Remove statement and lock timeouts from connection `OPTIONS["options"]`. Set the timeouts with `SET LOCAL` inside `transaction.atomic()`. Set `DISABLE_SERVER_SIDE_CURSORS: True`. Migration `PGOPTIONS` remains direct to Postgres.
+For transaction-mode PgBouncer, remove statement and lock timeouts from connection
+`OPTIONS["options"]`, apply them with `SET LOCAL` inside `transaction.atomic()`, and set
+`DISABLE_SERVER_SIDE_CURSORS: True`. Migration `PGOPTIONS` still connects directly to Postgres.
 
-The shared two-server test on 2026-11-04 ran authenticated writes and reads every second, with queued jobs every five seconds.
-Planned switches to the second server and back recovered without restarting the example's web or job container.
-A silent database traffic drop promoted the standby in 29.64 seconds.
-The initial silent-loss test recovered automatically for ten examples while the old primary stayed isolated.
-Laravel required the connection timeout correction above.
-The failover keeper safely rejoined the returning database as a replica without a manual Postgres restart.
-The system procedure describes permanent replacement but lacks an explicit temporary-isolation return procedure.
+In the shared two-server test on 2026-11-04 (authenticated writes and reads every second, plus
+queued jobs every five seconds), planned switchovers to the standby and back recovered without
+restarting either the web or jobs container. Dropping database traffic promoted the standby in 29.64
+seconds, and ten of the eleven examples recovered automatically while the old primary remained
+isolated (Laravel required a separate connection timeout fix). The failover keeper then rejoined the
+returning server as a replica without a manual Postgres restart. Note that the Stack's runbook
+covers permanent replacement rather than temporary isolation and return.
 
 ## Real R2 upload checks
 
-The production check on 2026-11-04 uploaded a 4,097-byte binary file and a 8 MiB binary file to real Cloudflare R2. Both authenticated downloads matched the original bytes and SHA-256.
-The larger file used this example's 8 MiB limit; it did not test a 20 MiB upload. The limit bounds buffered request memory.
+The production check on 2026-11-04 uploaded a 4,097-byte binary file and an 8 MiB binary file to
+real Cloudflare R2, and both authenticated downloads matched the original bytes and SHA-256 hashes.
+The larger file hit this example's 8 MiB limit (set to bound buffered request memory), so this run
+didn't test a 20 MiB upload.
 
-The tested client was django-storages S3Storage + boto3/botocore. Keep the account-specific `R2_ENDPOINT`, region `auto`, and path-style addressing in `portal/settings.py`.
-The pinned client passed with its checksum defaults. No checksum-calculation override was needed in this run.
-Keep `signature_version: s3v4` and `default_acl: None` in the S3 storage options.
-The example proxies private downloads through its authenticated `/documents/{id}` route. It has no presigned-download route.
-These results cover the pinned client and settings, not every checksum algorithm or an untested SDK upgrade.
+The tested client was django-storages `S3Storage` with `boto3`/`botocore`. Keep the account-specific
+`R2_ENDPOINT`, region `auto`, path-style addressing, `signature_version: s3v4`, and
+`default_acl: None` in `portal/settings.py`. The pinned client passed with its default checksum
+settings and needed no checksum override. Private downloads are proxied through the authenticated
+`/documents/{id}` route rather than presigned URLs. These results apply to the pinned client and
+settings, not every checksum algorithm or future SDK upgrades.
 
-The completed live check passed replica reporting directly and through PgBouncer.
-The replica aggregate reached the standby. The writer connection reached the primary.
-Authenticated writes, reads, and background jobs passed through PgBouncer after switches in both directions.
-No web or job container restarted during the successful failover checks.
-All eleven examples recovered while the silently missing primary remained isolated.
-The recovery measurements include proxy health checks and client queues, not only driver reconnect time.
-The procedure's connection reading one day later remains pending.
+The completed live check passed replica reporting both directly and through PgBouncer, routing the
+replica aggregate to the standby and the writer connection to the primary. Authenticated writes,
+reads, and background jobs kept working through PgBouncer after switchovers in both directions with
+zero container restarts, and all eleven examples recovered while the unresponsive primary remained
+isolated. Recovery timings include proxy health checks and client queues rather than driver
+reconnect time alone; the follow-up connection reading one day later remains pending.
 
 ## Browser release overlap and measured memory
 
-The old page saved a record after the real release without reloading, and an independent request read it back. Old JS/CSS URLs were also checked directly at the new origin for matching bytes and content types. Those origin checks passed.
-The fixture has one application page. Its in-page actions do not cover lazy navigation to an additional client route. Test such routes separately when the incoming application has them.
+After a real release, the already-open page saved a record without reloading and an independent
+request read it back. Direct origin checks on old JS/CSS URLs also returned matching bytes and
+content types. Because this fixture has a single page, test lazy-loaded client routes separately if
+your app uses them.
 
-The final production memory check on 2026-11-04 used one web worker and one jobs process on the same Debian 13 x86-64 server. Gunicorn used two web threads. It had 1,553 records when sampled. RSS means resident process memory; the numbers include master and worker processes. The warm-idle and observed-load peaks were:
+The final production memory check on 2026-11-04 ran one Gunicorn web worker (two threads) and one
+jobs process on the same Debian 13 x86-64 server with 1,553 records in the database. RSS is resident
+process memory across master and worker processes combined:
 
 | Process group | Warm idle RSS, MiB | Observed load peak RSS, MiB |
 | --- | ---: | ---: |
 | Web | 87.7 | 133.7 |
 | Jobs | 62.7 | 62.7 |
 
-The sampler read each process group every 100 ms for about 18 seconds. The short load used four read clients and one client that queued twelve reports and uploaded two files at the application limit. The database-disruption workload and test-browser polling were stopped first. All measured processes ran on the same app server, with transaction-mode PgBouncer and the explicit connection limits above.
-For a conservative RAM planning model, reserve 412.6 MiB per app for two peak web generations and one jobs generation, including 25% growth room. With 1 GiB reserved for shared services and 10% of server RAM kept free, that gives 6 such apps in 4 GiB or 33 in 16 GiB. These are RAM-only projections at the measured worker/thread settings, not load-tested app counts. CPU, data growth, and PostgreSQL/PgBouncer capacity can require fewer apps. RSS can count shared pages twice, so this model is conservative. Do not substitute the Stack's CPU-count default for the explicit worker count used here.
+The sampler read each process group every 100 ms for about 18 seconds after stopping the failover
+workload and browser polling, running four read clients alongside one client queuing twelve reports
+and uploading two files at the 8 MiB limit through transaction-mode PgBouncer with the connection
+limits above.
 
-For laptop test data, migrate against your local PostgreSQL database and local bucket, then run:
+For a conservative RAM planning model, budget 412.6 MiB per app (two peak web generations plus one
+jobs generation, with 25% growth headroom). Reserving 1 GiB for shared services and keeping 10% of
+server RAM free gives roughly 6 apps on 4 GiB or 33 on 16 GiB. These are RAM-only projections at
+the tested worker and thread counts, not load-tested capacity limits - CPU, data growth, and
+PostgreSQL/PgBouncer limits may cap you sooner. Because RSS can double-count shared pages, the
+model errs on the conservative side. Don't substitute the Stack's CPU-count default for the explicit
+worker count measured here.
+
+For local laptop test data, run migrations against your local PostgreSQL database and bucket, then
+run:
 
 ```sh
 APP_ENV=development bin/portal seed-test-data
 ```
 
-`bin/portal seed-test-data --accounts 200000` makes enough invented rows to show slow queries.
-The total defaults to two accounts. Larger totals add accounts and owned records without extra documents or reports.
-Production data stays on production servers. Add a missing data shape to the seed or a test.
+Passing `--accounts 200000` (`bin/portal seed-test-data --accounts 200000`) generates enough
+invented rows to expose slow queries. The default is two accounts; larger counts add accounts and
+owned records without extra documents or reports. Keep real production data on production servers,
+and add any missing data shapes to the seed or tests instead.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

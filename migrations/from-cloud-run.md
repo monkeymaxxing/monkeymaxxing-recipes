@@ -9,9 +9,6 @@ author: monkeymaxxing
 
 # Move from Google Cloud Run to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 This guide moves an app that runs on Google Cloud Run, with the Google
 Cloud services that usually come with it, to the Monkeymaxxing Stack or to
 Monkeymaxxing Solo. The container moves almost unchanged. Most of the work
@@ -35,7 +32,7 @@ real move.
 | Cloud SQL for PostgreSQL | PostgreSQL 17 on your own servers, with locked backups | Stack: logical replication through a temporary relay VM. Solo: `pg_dump` and `pg_restore` in a short downtime. |
 | The `/cloudsql/PROJECT:REGION:INSTANCE` socket, or the Cloud SQL connector library | The `DATABASE_URL` that the Stack or Solo writes | Replace the connection code. IAM database login becomes a password login. |
 | Cloud Storage buckets | Cloudflare R2, which speaks the S3 API | Change the storage client to an S3 client, and copy the files with `rclone` |
-| Secret Manager | The encrypted vault in the systems repository | The person types each kept value at a hidden prompt. Make new values where you can. |
+| Secret Manager | The encrypted vault in the systems repository | Enter each kept value at a hidden prompt; generate new values wherever you can. |
 | Cloud Scheduler | The app's own scheduler in its jobs command, or the [scheduled tasks recipe](../services/scheduled-tasks.md) | Pause each Scheduler job; move its schedule |
 | Cloud Tasks, Pub/Sub push, Eventarc | A job queue in Postgres, run by the app's jobs command | Handlers that Google called over HTTP become job functions |
 | Cloud Run jobs | The jobs command, or a scheduled task | Same code, new trigger |
@@ -56,12 +53,12 @@ real move.
   plans refuse them. Send large files straight from the browser to R2 with
   a presigned URL.
 - **Google's automatic login for Google APIs.** On Cloud Run, Google's
-  client libraries log in as the service's service account through the
-  metadata server. That server does not exist off Google Cloud, so every
-  call to a Google API fails. List each Google client library in the code.
-  Replace the service, or keep it as a stated Google dependency, with a
-  service-account key in the vault. A kept Google API is not a complete
-  exit.
+  client libraries authenticate as the service's service account through the
+  metadata server. That server doesn't exist outside Google Cloud, so every
+  call to a Google API fails. List each Google client library in the code,
+  then either replace the service or keep it as an explicit Google dependency
+  with a service-account key in the vault - a kept Google API isn't a
+  complete exit.
 - **Code that checks for Cloud Run.** Remove checks for `K_SERVICE`,
   `K_REVISION`, or `CLOUD_RUN_JOB`, and logging set up only for Google's
   log format.
@@ -106,18 +103,18 @@ Be honest about the other side:
   (or ask you first, depending on your triage rules), and each new server
   takes a few minutes to come up. Size for the busiest hour, with 30% to
   spare.
-- **You run the database.** The Stack and Solo set up the backups, the
-  restore drills, and the alerts, and on the Stack automatic weekly
-  maintenance updates and switches over database servers when there are
-  two. On a lone database server (and on Solo), reboots wait for a person
-  (with a reminder after 30 days on the Stack), and the servers live in
-  your account.
+- **You run the database.** The Stack and Solo configure backups, restore
+  drills, and alerts, and on the Stack, weekly maintenance handles updates
+  and database switchovers automatically when you run two database servers. On
+  a single database server (and on Solo), reboots wait for you to run them
+  (with a 30-day reminder on the Stack), and all servers live in your own
+  account.
 
 ## Collect the source facts
 
-Before you change anything, save what Google Cloud runs, in a protected
+Before you change anything, save what Google Cloud runs in a protected
 inventory directory outside Git. Project only env var names and
-`valueFrom.secretKeyRef` — never dump raw `env:` values, because a
+`valueFrom.secretKeyRef` - never dump raw `env:` values, because a
 `DATABASE_URL` or API key stored as a plain env var would land in the
 coding agent's log:
 
@@ -148,11 +145,11 @@ gcloud compute networks vpc-access connectors list --region "$REGION" --format=j
 
 Repeat for each region and service the app uses. These commands save names,
 settings, and secret references, never env var or secret values:
-`gcloud secrets list` lists names only, and the `run` projections omit
+`gcloud secrets list` prints names only, and the `run` projections omit
 plain env var `value` fields. If the app needs non-secret plain env var
-values from Cloud Run, the person reads them in the Google Cloud console
-and puts them into `env:` in `mmx_project_settings.yml` (or puts secret
-values straight into the vault at a hidden prompt).
+values from Cloud Run, read them in the Google Cloud console and add them
+under `env:` in `mmx_project_settings.yml` (or enter secret values straight
+into the vault at a hidden prompt).
 
 From the saved files and the code, record:
 
@@ -328,9 +325,9 @@ egress for the weeks it runs.
 
 ### On Solo: dump and restore during a short downtime
 
-Solo has one plain Postgres, so the move is a dump and a restore, with
-Cloud Run in maintenance mode for the whole time. The rehearsal measured
-how long that is.
+Solo runs a single PostgreSQL instance, so the move is a dump and restore
+while Cloud Run stays in maintenance mode. Your rehearsal measures how long
+that downtime takes.
 
 1. In Cloud SQL, create a temporary login for the dump, such as
    `migration_reader`, in the console under **Users**. Give it read access
@@ -481,3 +478,6 @@ and re-list each kind to prove it is gone:
    30 days, then deletes it.
 8. Check the next month's billing report: it shows $0 for the project, or
    only the Google services you chose to keep.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

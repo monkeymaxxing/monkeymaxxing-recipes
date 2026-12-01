@@ -13,86 +13,50 @@ vetted_method: review-only
 
 # Move from Replit to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-This guide rehearses moving a Replit customer portal to PostgreSQL and S3-compatible storage.
-The example keeps existing accounts, passwords, ownership, private files, jobs, and schedules.
-The [working files](from-replit/) are a complete destination app.
+This guide walks through a practice migration of a Replit customer portal to PostgreSQL and S3-compatible object storage, keeping existing accounts, passwords, ownership, private files, jobs, and schedules intact. The [working files](from-replit/) provide a complete destination app.
 
-The tested source used Replit's **development** database and development preview.
-Publishing had failed on the free plan. No public source deployment is claimed.
-Development and published production databases are separate. Identify the populated database before exporting.
+The tested source ran on Replit's **development** database and development preview, because publishing failed on the free plan; no public source deployment is claimed. Since Replit keeps development and published production databases separate, confirm which database actually holds your data before exporting.
 
-The tested source used custom bcrypt authentication. Existing password hashes transfer unchanged.
-Neither inspected source app used Replit Auth. A managed-auth exit remains untested.
+The tested app used custom bcrypt authentication, so existing password hashes carry over unchanged. Neither inspected source app used Replit Auth, so leaving managed authentication remains untested.
 
-Replit App Storage uses a different API from S3.
-A database dump includes file references, but excludes file bytes.
-The export script downloads every object and checks each document against its database hash.
-SDK 1.0.0 returned a Buffer tuple during the rehearsal. The exporter accepts that verified return type.
+Because Replit App Storage doesn't speak the S3 API and a database dump captures file references without file bytes, the export script downloads every object separately and checks each document against its database hash. During rehearsal, SDK 1.0.0 returned a Buffer tuple, which the exporter explicitly handles.
 
-The tested source ran PostgreSQL 16.10. The rehearsal destination uses PostgreSQL 17.
-Use a `pg_dump` version compatible with the source and restore into the same or a newer PostgreSQL major version.
-The tested exports required no upgrade, payment, or Agent credits. Provider limits can change.
+The tested source ran PostgreSQL 16.10 while the destination runs PostgreSQL 17. Use a `pg_dump` version compatible with your source and restore into the same or a newer major version. Exporting required no upgrade, payment, or Agent credits during testing, though provider limits can change.
 
-The daily archive task lives in the database and runs in the job process.
-No Replit Scheduled Deployment was present. Inventory provider schedules separately for another app.
+In this example, the daily archive task lives in PostgreSQL and runs inside the jobs process rather than using a Replit Scheduled Deployment - if your app uses Replit schedules, inventory them separately.
 
-Phase 1 leaves the source unchanged except export files. Phase 1 does not switch traffic or stop the source.
-The [test record](from-replit/test_record.md) separates rehearsal evidence from live deployment checks.
+Phase 1 leaves the source untouched apart from the temporary export files; it doesn't switch traffic or stop the source. See the [test record](from-replit/test_record.md) for what was proven in rehearsal versus what still needs a live deployment check.
 
 ## What you and your coding agent do
 
-You identify the source environment and approve the later cutover window.
-Your coding agent exports the source, restores an isolated destination, and checks returning users and private files.
-Keep the source running until the later cutover has passed its checks.
+You identify the right source environment and approve the later cutover window, while your coding agent exports the source, restores it into an isolated destination, and verifies returning users and private files. Keep the source running until the later cutover passes all checks.
 
-A snapshot is a consistent view of the database at one moment.
-The exporter uses one snapshot for `pg_dump` and the row audit.
-Object storage has no shared database snapshot. A final cutover requires paused writes before exporting SQL and objects.
+The exporter takes a single consistent database snapshot (a point-in-time view of all tables) and uses it for both `pg_dump` and the row audit so they agree. Because object storage doesn't share that database snapshot, pause writes before taking the final SQL and object export for cutover.
 
 ## Prepare the source inventory
 
 Ask your agent to record:
 
-- The project URL, project ID, Git revision, lockfile, runtime versions, and populated database environment.
-- User IDs, account identifiers, password-hash format, identity issuer/subject pairs, and session storage.
-- Record IDs and owners, file keys and SHA-256 values, pending jobs, completed output, schedules, and pause controls.
-- Secret **names**, service connections, OAuth callbacks, webhooks, and external scheduled tasks. Do not print secret values.
+- The project URL, project ID, Git revision, lockfile, runtime versions, and whichever database environment holds live data.
+- User IDs, account identifiers, password-hash format, identity issuer and subject pairs, and session storage.
+- Record IDs and owners, file keys and SHA-256 checksums, pending jobs, completed output, schedules, and pause controls.
+- Secret **names** (never print their values), service connections, OAuth callbacks, webhooks, and external scheduled tasks.
 
-A SHA-256 value is a checksum used to compare file bytes.
-Keep exports outside Git, inside an encrypted working location. Exports contain password hashes and session records.
-Set export directories to mode `700` and export files to mode `600`.
+A SHA-256 checksum lets you verify that exported and imported file bytes match exactly. Keep all exports outside Git in an encrypted working directory with mode `700` on directories and mode `600` on files, because they contain password hashes and session records.
 
-The tested app stores custom identities as `(issuer, subject, user_id)`.
-Preserve existing rows, even when the issuer names Replit. Existing ownership refers to stable application UUIDs.
-New registrations use `AUTH_ISSUER`, whose default is `urn:portal:password`.
+The tested app stores custom identities as `(issuer, subject, user_id)`. Keep those rows intact even when the issuer names Replit, because record ownership points to stable application UUIDs; new registrations use `AUTH_ISSUER` (default `urn:portal:password`).
 
-For a real Replit Auth or Clerk source, inspect actual identity rows and provider export capabilities.
-Record issuer, subject, stable application ID, verification state, OAuth links, MFA requirements, and recovery paths separately.
-Never match identities by email alone. Confirm the mapping through a returning user's owned records.
-Managed providers may not expose password verifiers or portable sessions.
-Use a tested account-linking or password-reset flow when credential export is unavailable.
-Keeping managed authentication after moving code is a partial platform exit.
-See Replit's [identity migration guidance](https://docs.replit.com/features/auth-and-identity/plan-custom-auth-migration).
-That guidance concerns migration into Clerk and establishes no verified export route from managed authentication.
+If your app uses Replit Auth or Clerk, inspect the live identity rows and check what the provider can actually export. Record issuer, subject, stable application ID, verification status, OAuth links, MFA requirements, and recovery paths separately. Never match accounts by email alone - confirm the mapping through a returning user's owned records. Managed auth providers may not expose password verifiers or portable sessions, so plan a tested account-linking or password-reset flow when credential export isn't available, and keep in mind that staying on managed auth after moving your code is only a partial exit. Replit's [identity migration guidance](https://docs.replit.com/features/auth-and-identity/plan-custom-auth-migration) covers migrating into Clerk rather than exporting from managed auth.
 
 ## Export through the native Replit Shell
 
-Open the correct project and choose **Shell** from the tool picker.
-Use the Shell in the populated development environment for this example.
-Do not substitute a production database unless production holds the records you intend to move.
+Open the target project and select **Shell** from the tool picker. For this example, open the Shell in the populated development environment; use production only if production holds the data you want to move.
 
-Copy `scripts/export_replit.mjs` from the working files into the source project root as `export_replit.mjs`.
-The source needs its existing `pg` and `@replit/object-storage` dependencies installed.
-The tested source pins SDK version `1.0.0`.
+Copy `scripts/export_replit.mjs` from the working files into the source project root as `export_replit.mjs`. The source project needs its existing `pg` and `@replit/object-storage` dependencies installed (the tested source pins SDK `1.0.0`).
 
-Check `git status --short`. Commit intended application changes before exporting, using your team's normal review process.
-`git archive` exports committed files only. Review untracked and ignored files separately for required application assets.
-Do not add credentials to Git.
+Check `git status --short` and commit any intended application changes through your team's normal review flow before exporting. Because `git archive` only packages committed files, check untracked and ignored files separately for required assets, and never commit credentials to Git.
 
 Run from the source project root:
 
@@ -103,93 +67,63 @@ export EXPORT_DIR=migration-export
 node export_replit.mjs
 ```
 
-Expected output starts with `EXPORT_COMPLETE`.
-The script refuses an existing export directory, so use a fresh directory for each snapshot.
-A failure leaves a private partial export. Investigate the failure before using any partial file.
-The script performs no source database or App Storage writes.
+Successful output starts with `EXPORT_COMPLETE`. The script refuses to write into an existing directory, so pick a fresh directory for each snapshot. If it fails partway through, inspect the error before trusting any partial files. The script is read-only and makes no changes to the source database or App Storage.
 
-The export contains:
+The export directory contains:
 
 | File | Contents |
 | --- | --- |
 | `source.zip` | Git revision, application code, migrations, and lockfile |
 | `database.dump` | Custom-format PostgreSQL dump without source roles or grants |
 | `tables.json` | Full public-table audit, including users, hashes, sessions, jobs, and schedules |
-| `objects/<sha256>` | Every listed App Storage object's bytes |
+| `objects/<sha256>` | Raw bytes for every listed App Storage object |
 | `manifest.json` | Revision, versions, table counts, object keys, checksums, and environment variable names |
 
-`secret_env_names` lists all environment variable names. The list includes ordinary runtime names as well as secret names.
-Compare the list with the project's Secrets tool and application configuration.
-Provision destination credentials separately. Replit-managed storage credentials are not portable.
+`secret_env_names` lists every environment variable name in the process, mixing ordinary runtime variables with secrets. Cross-check that list against Replit's Secrets tool and your app config, and provision fresh destination credentials separately since Replit-managed storage credentials aren't portable.
 
-Transfer the export directory with the project file download tools or a protected archive.
-For a small fixture, an authenticated Shell can transfer an archive in base64 chunks.
-Decode chunks directly into a protected local file. Never paste exports into chat or reports.
-Check the archive checksum before extraction, then check every manifest checksum.
-The rehearsal used native `git archive`, native `pg_dump`, and SDK downloads without a paid plan.
-The documented [App Storage SDK](https://docs.replit.com/cloud-services/storage-and-databases/object-storage/typescript-api-reference) describes the storage methods.
+Pull the export directory off Replit using the project's file download tools or a protected archive. For a small fixture, an authenticated Shell can transfer an archive in base64 chunks decoded directly into a protected local file - never paste exports into chat or reports. Verify the archive checksum before extracting, then verify every checksum in `manifest.json`. The rehearsal ran native `git archive`, `pg_dump`, and SDK downloads without a paid plan; see the [App Storage SDK](https://docs.replit.com/cloud-services/storage-and-databases/object-storage/typescript-api-reference) reference for the storage methods used.
 
 ## Prepare an independent destination
 
-Use a disposable PostgreSQL 17 database and a private S3-compatible bucket for the rehearsal.
-Do not restore into an existing database. Restoring SQL can overwrite or conflict with existing data.
-Use dedicated credentials with access only to the rehearsal database and bucket.
-The rehearsal uses S3Mock for isolated S3 API checks. Real R2 authorization needs a separate live test.
+Start with a disposable PostgreSQL 17 database and a private S3-compatible bucket for the rehearsal, using dedicated credentials scoped only to those resources. Never restore into a database that already holds live data, because `pg_restore` can overwrite or conflict with existing tables. The rehearsal uses S3Mock for isolated S3 API checks; real Cloudflare R2 authorization needs a separate live test.
 
-Copy the working directory into your app repository.
-The destination uses Node.js 24.22.1, Express, `pg`, bcryptjs, and the AWS S3 SDK.
-The destination imports no Replit package during normal operation.
-The exporter remains a source-only script and needs the source's SDK.
+Copy the working directory into your app repository. The destination app runs on Node.js 24.22.1 with Express, `pg`, `bcryptjs`, and the AWS S3 SDK, importing no Replit packages at runtime (only the source-side exporter script needs Replit's SDK).
 
-Create a protected destination environment file from `environment.example`.
-Replace every `REPLACE_WITH_...` value and the example database hosts.
-Keep credential values in your deployment's protected environment or secret manager.
-Do not commit the completed environment file.
+Create a protected destination environment file from `environment.example`, replacing every `REPLACE_WITH_...` placeholder and the example database hosts. Keep real credentials in your deployment's protected environment or secret manager, and never commit the filled-in file.
 
 Required destination settings:
 
 | Setting | Meaning |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL URL, with every Stack database server and `target_session_attrs=read-write` |
+| `DATABASE_URL` | PostgreSQL URL listing every Stack database server with `target_session_attrs=read-write` |
 | `S3_ENDPOINT`, `S3_REGION` | S3 API endpoint and signing region; R2 uses region `auto` |
 | `S3_BUCKET` | Private destination bucket |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The app's R2 key for the destination bucket, made by the setup |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The app's bucket-scoped R2 key generated by the Stack setup |
 | `PORT`, `WEB_CONCURRENCY` | Web port and worker-process count |
-| `AUTH_ISSUER` | Issuer for new local password identities |
-| `APP_ENV` | `production`, or `staging` for invented test data |
+| `AUTH_ISSUER` | Issuer string for new local password identities |
+| `APP_ENV` | `production`, or `staging` when seeding synthetic test data |
 
-The app sends all database operations to the primary.
-`pg_with_multiple_database_servers.mjs` selects the writable database server when opening a connection.
-The app never automatically repeats a failed HTTP mutation with an uncertain commit.
-After an ambiguous error, inspect the record or job before repeating the action.
+The app sends all database operations to the primary, using `pg_with_multiple_database_servers.mjs` to pick the writable server when opening a connection. The app never automatically replays a failed HTTP mutation with an uncertain commit - after an ambiguous error, inspect the stored record or job before retrying.
 
-Build the image from the copied working directory:
+Build the container image from the copied working directory:
 
 ```sh
 podman build -t localhost/portal-from-replit:rehearsal .
 ```
 
-For a different CPU architecture, add `--platform linux/amd64` when building for AMD64 servers.
-Keep the build result and source revision in your test record.
+Add `--platform linux/amd64` if you are building on another architecture for AMD64 servers, and log the build result and source revision in your test record.
 
 ## Restore and rehearse
 
-Run PostgreSQL client commands with destination connection settings supplied privately through `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, and `PGPASSWORD`.
-For the restore, select one destination primary. Do not pass a multi-server URL directly to Node's ordinary `pg` client.
-Set the database owner's role before restoring, then run:
+Pass destination PostgreSQL connection settings privately through `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, and `PGPASSWORD`, targeting a single destination primary (don't pass a multi-server URL straight to Node's standard `pg` client). Set the database owner role before restoring, then run:
 
 ```sh
 pg_restore --no-owner --no-acl --exit-on-error --dbname "$PGDATABASE" migration-export/database.dump
 ```
 
-Keep `worker_paused=true` and pause destination schedules while preparing a final cutover.
-In this fixture, the source already has the worker paused. SQL restoration preserves source controls.
-The phase-1 checks deliberately exercise workers only in the isolated destination.
+Keep `worker_paused=true` and destination schedules paused while preparing for a final cutover. In this fixture, the source already has the worker paused, and the SQL restore preserves those control flags; Phase 1 exercises workers only inside the isolated destination.
 
-Assume `destination.env` is a mode-600 file in your working directory.
-Assume `migration-export/` is the transferred protected directory beside `destination.env`.
-The one-shot import uses container user `0` to read protected export files. The production web process still runs as `node`.
-Import file bytes and download the destination objects for exact comparison:
+Assuming `destination.env` is a mode-600 file next to the transferred `migration-export/` directory, verify the export, upload the file bytes, and run migrations. The one-shot import containers use `--user 0` only so they can read the mode-600 export files; the production web process still runs as `node`:
 
 ```sh
 podman run --rm --user 0 --network host --env-file destination.env \
@@ -202,17 +136,11 @@ podman run --rm --network host --env-file destination.env \
   localhost/portal-from-replit:rehearsal node database.mjs
 ```
 
-Expect `Imported and downloaded 2 objects with exact byte equality.` for the supplied fixture.
-The migration command must preserve the restored ledger and all source row IDs.
-Running the migration command again must change nothing.
-The original migration checksums stay unchanged.
+For the supplied fixture, expect `Imported and downloaded 2 objects with exact byte equality.` The migration step must preserve the restored ledger, original checksums, and all source row IDs, and running it a second time should change nothing.
 
-For the automated replay, use a fresh disposable restore.
-The test mutates destination records, sessions, controls, schedules, and jobs. Never run the test against the live destination.
-Use the original fixture password through `FIXTURE_PASSWORD`. Never write the password into a command or report.
+For the automated replay, always start from a fresh disposable restore because the suite mutates records, sessions, controls, schedules, and jobs - never run it against your live destination. Pass the original fixture password through `FIXTURE_PASSWORD` without writing it into commands or reports.
 
-The container excludes tests from the production image. Run tests through the Node image with the app source mounted.
-Install dependencies in the disposable copy first:
+Because tests are excluded from the production image, run them using the Node base image with the app source mounted (installing dependencies into your disposable copy first):
 
 ```sh
 podman run --rm --network host --env-file destination.env \
@@ -224,28 +152,19 @@ podman run --rm --network host --env-file destination.env \
   docker.io/library/node:24.22.1-alpine npm test
 ```
 
-The test checks every restored row before changing destination data.
-Checks cover existing-password login, stable IDs, cross-process sessions and logout, ownership refusals, CRUD, and private file bytes.
-Queue checks cover concurrent claims, a killed worker's rollback, completion output, and the actual jobs command.
-Schedule checks cover persisted due occurrences and concurrent processing.
-Connection termination checks prove reconnection without restarting web processes.
-Connection termination is not a real primary switchover.
+The test suite verifies every restored row before modifying anything. It exercises existing-password logins, stable IDs, cross-process sessions and logout, ownership refusals, CRUD, and private file bytes, along with queue behavior (concurrent claims, killed-worker rollback, completion output, and the actual jobs command), persisted due schedules under concurrency, and connection-termination recovery without restarting web processes. Note that terminating a database connection tests reconnection, not a real primary switchover.
 
-The command fills a developer's laptop database or staging with invented test data.
-Use the local database and bucket from the rehearsal steps, run migrations, then run:
+To fill a laptop database or staging environment with synthetic test data, migrate your local database and bucket from the rehearsal steps, then run:
 
 ```sh
 APP_ENV=development node seed_test_data.mjs
 ```
 
-Supply `FIXTURE_PASSWORD` at runtime. For staging, use `APP_ENV=staging` and a separate bucket.
-Add `--accounts 200000` to make enough rows to show slow queries. The count includes the two fixed accounts.
-Rerunning adds only missing data; a smaller count removes nothing. The command never imports production data.
+Supply `FIXTURE_PASSWORD` at runtime (use `APP_ENV=staging` with a separate bucket on staging). Pass `--accounts 200000` to create enough rows to surface slow queries (the total includes the two fixed accounts). Reruns add only missing data, passing a smaller count deletes nothing, and the command never imports production data.
 
 ## Prepare the Stack app entry
 
-Use the [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract) and your systems repository's setup instructions.
-The example's commands are:
+Follow the [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract) and your systems repository's setup guide. The example uses these entry points:
 
 | Purpose | Command |
 | --- | --- |
@@ -255,20 +174,11 @@ The example's commands are:
 | Laptop or staging test data | `node seed_test_data.mjs` |
 | Health | `/healthz` |
 
-Web processes do not run migrations, jobs, or schedules.
-The Stack runs the migration command before switching the release.
-Migrations use transaction-level advisory locks and a five-second lock deadline.
-Jobs also use transaction locks, so `jobs_connect_directly_to_postgres` is `false`.
-Set `asset_directory` to `/app/assets`. The portal embeds CSS and JavaScript in its HTML and needs no separate static assets.
+Web processes don't run migrations, jobs, or schedules - the Stack runs `migration_command` before switching traffic to a new release. Migrations use transaction-level advisory locks with a five-second lock timeout, and jobs use transaction locks too, so `jobs_connect_directly_to_postgres` stays `false`. Set `asset_directory` to `/app/assets` (the portal embeds its CSS and JavaScript in HTML and needs no separate static files).
 
-Register the image, database name, two free web ports, commands, bucket, and S3 settings under `vars.apps.portal`.
-Add `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` to `secrets_from_vault` as a mapping, each with `where_the_value_comes_from: generated_by_the_setup`.
-Name them in `production_uploads_r2_key_variables` as `access_key_id` and `secret_access_key`, because the uploads stay in R2 and the setup makes the app's R2 key for them.
-The setup (`set-up-outside-services`) makes the vault keys `<app>_<VARIABLE>`. Pass each one through `app_secrets` in `playbooks/every_server.yml`, as `<app>_<VARIABLE>: "{{ .secrets.<app>_<VARIABLE> }}"`.
-The Stack supplies `DATABASE_URL`, `PORT`, and the server's worker count.
-Set `production_uploads_r2_bucket` to the destination bucket, so the Stack includes file bytes in upload backups.
+Under `vars.apps.portal`, register the image, database name, two free web ports, commands, bucket, and S3 settings. Add `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` under `secrets_from_vault` with `where_the_value_comes_from: generated_by_the_setup`, and map them in `production_uploads_r2_key_variables` as `access_key_id` and `secret_access_key` so the setup generates a bucket-scoped R2 key for the app. The setup command (`set-up-outside-services`) creates `<app>_<VARIABLE>` vault keys, which you pass through `app_secrets` in `playbooks/every_server.yml` as `<app>_<VARIABLE>: "{{ .secrets.<app>_<VARIABLE> }}"`. The Stack supplies `DATABASE_URL`, `PORT`, and the worker count automatically. Set `production_uploads_r2_bucket` to your destination bucket so upload backups include the app's files.
 
-For the first restore drill, use only:
+For the first restore drill, start with only the migration check:
 
 ```yaml
 restore_drill_check_queries:
@@ -276,28 +186,22 @@ restore_drill_check_queries:
     sql: SELECT count(*) = 2 FROM schema_migrations
 ```
 
-After the fixture exists, add account, ownership, document metadata, and job checks.
-Download the restored objects separately and compare bytes. A successful SQL restore proves no object-storage recovery.
+Once real fixture data is loaded, add account, ownership, document metadata, and job checks, and download restored objects separately to compare bytes - a clean SQL restore proves nothing about object-storage recovery.
 
 ## Later live checks and cutover
 
-Phase 1 does not authorize a live cutover. Your agent must complete the following checks on the destination system.
+Phase 1 is a rehearsal only and doesn't authorize a live cutover. Before cutting over, your agent must complete these checks on the real destination system:
 
-1. Deploy through the systems repository's ordinary release procedure.
-2. Prove sessions and logout across two actual app servers.
-3. Run `switch_database_primary` with unchanged app processes and URLs. Check fresh writes, owned reads, sessions, and worker recovery.
-4. Run the Node database switchover check from the Stack skill. Repeat through PgBouncer if PgBouncer is enabled.
-5. Prove real R2 permissions, private access, uploaded bytes, and independent upload recovery.
-6. Restore database backups and check accounts, IDs, password verifiers, ownership, jobs, schedules, migration ledger, and file references.
+1. Deploy through the systems repository's standard release procedure.
+2. Verify sessions and logout across two live app servers.
+3. Run `switch_database_primary` without restarting app processes or changing URLs, verifying fresh writes, owned reads, sessions, and worker recovery.
+4. Run the Node database switchover check from the Stack skill, and repeat it through PgBouncer if PgBouncer is enabled.
+5. Verify real R2 permissions, private access, uploaded bytes, and independent upload recovery.
+6. Restore database backups and verify accounts, IDs, password verifiers, ownership, jobs, schedules, the migration ledger, and file references.
 
-For final cutover, pause source writes, drain in-flight requests, then stop source workers and schedules.
-Take a final SQL snapshot and object export. Compare counts, ownership, hashes, and pending/completed work again.
-Restore into the prepared destination while destination workers and schedules remain paused.
-Enable exactly one execution location for jobs and schedules after the final data checks.
-Switch traffic, sign in as a returning user, and check private downloads and owned records.
-Confirm the destination works after stopping the source. Record measured downtime and the last accepted source write.
+For final cutover, pause source writes, drain in-flight requests, and stop source workers and schedules before taking a final SQL snapshot and object export. Re-verify counts, ownership, hashes, and pending or completed work, then restore into the prepared destination with destination workers and schedules still paused. Enable jobs and schedules in exactly one location once data checks pass, switch traffic, sign in as a returning user, and verify private downloads and owned records. Stop the source, confirm the destination keeps working, and record your measured downtime and last accepted source write.
 
-Before the destination accepts writes, rollback can return traffic to the unchanged source.
-After destination writes begin, the old source is stale. Pause writes and reconcile changed rows and objects before reversing traffic.
-Never enable workers on two independently restored databases. A row lock protects only workers sharing one database.
-Keep exports until rollback and recovery checks pass, then dispose of exports through your team's protected-file cleanup process.
+Before the destination accepts writes, you can roll back by pointing traffic back at the untouched source. Once destination writes start, the source is stale, so rolling back requires pausing writes and reconciling changed rows and objects first. Never run workers against two independently restored databases, because row locks protect only workers sharing the same database. Keep your export archives until rollback and recovery checks are done, then delete them using your team's protected-file disposal process.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

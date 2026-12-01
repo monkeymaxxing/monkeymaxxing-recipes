@@ -13,53 +13,64 @@ vetted_method: review-only
 
 # Move from Amazon ECS to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-An ECS exit moves the application and replaces the AWS services the application uses.
-Start with the [shared container procedure](from-any-container-platform.md), then apply the AWS differences below.
+Leaving Amazon ECS means moving your app and replacing the AWS services it
+relies on. Start with the [shared container procedure](from-any-container-platform.md),
+then handle the AWS-specific differences below.
 
 | ECS source behavior | Migration guidance and example coverage |
 | --- | --- |
-| Fargate owns the container hosts | Deploy the same image on Linux. The native Fargate fixture and targeted handoff passed. |
-| Private RDS PostgreSQL | Use the managed PgBouncer/WireGuard relay and the Stack logical-copy/switch procedure. The native managed copy/switch passed with a writer under load. |
-| Secrets Manager references in task definitions | Retrieve authorized secret values separately. A task-definition export contains references, not values. |
-| Task and execution IAM roles | Replace application AWS API access with destination credentials. Image pulls and secret injection use a different role. |
-| S3 private uploads | Transfer bytes and check keys, hashes and ownership separately from SQL. |
-| SQS report notifications | Preserve the durable report ledger and delayed due times. The destination selects PostgreSQL jobs without SQS. |
-| EventBridge Scheduler launches tasks | Disable the native schedule and inspect already-launched tasks before enabling destination scheduling. |
-| ECS services and scaling maintain task counts | Stop services, scaling and independent launchers. Stopping an individual task does not stop its service. |
-| Node cluster shutdown on the tested Stack host | Debian 13 AppArmor denied the web master's signal to its workers. This shared runtime gap needs a fix before a production release; the guide supplies no host-policy workaround. |
-| EC2-hosted ECS tasks | Inventory host mounts, capacity providers and instance-held state too. This variation is documented, not live-tested. |
+| Fargate owns the container hosts | Deploy the same container image on Linux. The Fargate fixture and targeted handoff passed. |
+| Private RDS PostgreSQL | Use the managed PgBouncer/WireGuard relay with the Stack's logical copy and switch procedure. The managed copy and switch passed with an active writer under load. |
+| Secrets Manager references in task definitions | Fetch authorized secret values separately; task-definition exports contain ARNs and references, not values. |
+| Task and execution IAM roles | Replace AWS API access inside the app with destination credentials. Image pulls and secret injection use the separate execution role. |
+| S3 private uploads | Copy object bytes separately from SQL, then verify keys, hashes, and ownership. |
+| SQS report notifications | Keep the durable report ledger and delayed due times. On the destination, workers pull jobs from PostgreSQL without SQS. |
+| EventBridge Scheduler launches tasks | Disable the native schedule and check for already-launched tasks before turning on destination scheduling. |
+| ECS services and scaling maintain task counts | Stop services, auto-scaling, and outside launchers; stopping a single task won't stop its ECS service from replacing it. |
+| Node cluster shutdown on the tested Stack host | Debian 13 AppArmor blocked the web master from signaling its workers. Fix this shared runtime gap before going to production; this guide adds no host-policy workaround. |
+| EC2-hosted ECS tasks | Also inventory host mounts, capacity providers, and instance-local state. Documented below, not live-tested. |
 
 ## What the example proves
 
-The [portal example](from-ecs/README.md) preserves application-owned accounts and schema.
-The source definition includes Fargate web and worker services, RDS PostgreSQL 17, private S3, Secrets Manager, SQS and EventBridge Scheduler.
-The destination replaces SQS and native scheduling with PostgreSQL reports and an application scheduler.
+The [portal example](from-ecs/README.md) keeps its application-owned accounts
+and database schema intact. On AWS, it runs Fargate web and worker services on
+RDS PostgreSQL 17 with private S3, Secrets Manager, SQS, and EventBridge
+Scheduler; on the Stack, PostgreSQL tables and an app scheduler replace SQS and
+EventBridge.
 
-The [test record](from-ecs/test_record.md) states the checks actually run.
-The managed run used actual Stack app, utility and two-node database roles of the Stack.
-The app first used private RDS through the managed PgBouncer/WireGuard relay. The database then entered the formation by logical replication.
-Every acknowledged write is checked by full row contents on db01 and db02, alongside a non-public schema, sequence and large object.
-The source RDS instance and relay are powered off for destination checks.
-Public DNS/HTTPS and real destination object-provider authorization remain outside this targeted proof.
-Final shutdown exposed an unresolved host-policy gap: the tested AppArmor profile refused the Node cluster master's worker signal. The web container exited 1; the jobs container stopped cleanly. Resolve and retest that shared runtime behavior before treating this example as production-ready.
+See the [test record](from-ecs/test_record.md) for the exact checks run. The
+managed test used real Stack app, utility, and two-node database roles: the app
+first connected to private RDS through the managed PgBouncer/WireGuard relay,
+then moved the database into the formation with logical replication. Every
+acknowledged write was checked row-for-row on `db01` and `db02`, along with a
+non-public schema, a sequence, and a large object, and destination checks ran
+after the source RDS instance and relay were powered off. Public DNS/HTTPS and
+real destination bucket authorization remain outside this targeted test.
+
+Final shutdown uncovered one unresolved host-policy gap: the tested Debian 13
+AppArmor profile blocked the Node cluster master from signaling its workers, so
+the web container exited with status 1 while the jobs container stopped cleanly.
+Fix and retest that shared runtime behavior before treating this example as
+production-ready.
 
 ## Collect the source facts
 
-Record source revision, image digest, architecture, PostgreSQL version and extensions.
-Save task-definition revisions, service deployments, launch type, platform version, overrides and capacity-provider settings.
-Record web, worker, one-off and scheduled tasks separately.
-Record the application schema, stable user IDs, password algorithms, sessions, owner links and migration checksums.
+Record the source Git revision, container image digest, CPU architecture,
+PostgreSQL version, and installed extensions. Save task-definition revisions,
+service deployments, launch type, platform version, overrides, and
+capacity-provider settings, keeping web, worker, one-off, and scheduled tasks
+separate. Document the schema, stable user IDs, password algorithms, sessions,
+ownership links, and migration checksums.
 
-Inventory RDS, S3, SQS, dead-letter queues, Secrets Manager or SSM, EventBridge, ECR, logs and external integrations.
-Mark each dependency **move**, **replace**, **retain** or **retire**.
-Keeping RDS or SQS is a staged platform exit. Keeping an AWS registry or runtime service is an AWS dependency.
+Inventory RDS, S3, SQS, dead-letter queues, Secrets Manager or SSM Parameter
+Store, EventBridge, ECR, log groups, and external integrations, marking each one
+**move**, **replace**, **retain**, or **retire**. Leaving RDS or SQS in place
+means a staged exit; keeping an AWS registry or runtime service leaves an
+ongoing AWS dependency.
 
-Keep the native responses in a protected inventory directory:
+Save the AWS CLI output in a protected directory:
 
 ```sh
 umask 077
@@ -76,56 +87,73 @@ aws sqs get-queue-attributes --queue-url "$SOURCE_QUEUE_URL" --attribute-names A
   > /secure/ecs-inventory/queue-before.json
 ```
 
-Save every task definition, queue and schedule actually used, including failed-work queues and older EventBridge rules.
-Inventory Application Auto Scaling targets, policies and scheduled actions.
-Inspect service deployment controllers and CI, webhook or external task launchers too.
+Capture every task definition, queue, and schedule in use, including dead-letter
+queues and older EventBridge rules, along with Application Auto Scaling targets,
+policies, scheduled actions, deployment controllers, and CI or webhook task
+launchers.
 
-For S3, record bucket region, endpoint, encryption, versioning, current keys, object lengths, hashes and owner links.
-For schedules, record expression, timezone, flexible window, retries, payload, target role and missed-run behavior.
-For queues, record visible, in-flight, delayed and failed work plus the application's durable job identifiers.
-Approximate queue counts cannot establish that every job transferred.
+For each AWS service, record the details you'll verify after the move:
 
-Retrieve referenced secrets through the authorized source identity into protected files or the destination vault.
-For example, `secretsmanager get-secret-value --secret-id "$SOURCE_SECRET_ARN"` must redirect output to a protected file.
-SSM uses `get-parameter --with-decryption`. Customer-managed encryption keys can require separate decryption permission.
-Preserve signing and encryption keys required for existing data. Issue new destination storage credentials.
+- **S3:** bucket region, endpoint, encryption, versioning, current keys, object
+  lengths, hashes, and ownership links.
+- **Schedules:** schedule expression, timezone, flexible window, retry settings,
+  payload, target IAM role, and missed-run behavior.
+- **Queues:** visible, in-flight, delayed, and failed work plus your app's
+  durable job IDs (approximate queue counts aren't enough to prove every job
+  moved).
 
-ECS injects referenced secrets when a task starts. Rotating a secret requires fresh tasks to receive the new value.
-See [AWS secret injection](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html).
-Temporary task credentials are not portable application secrets.
+Fetch referenced secrets with an authorized source identity straight into
+protected files or the destination vault - for example, redirect
+`secretsmanager get-secret-value --secret-id "$SOURCE_SECRET_ARN"` to a mode-600
+file, or use `get-parameter --with-decryption` for SSM (customer-managed KMS
+keys may need extra decrypt permission). Keep signing and encryption keys that
+existing data depends on, and issue fresh storage credentials for the
+destination.
+
+ECS resolves secret references at task startup, so rotating a secret only takes
+effect in newly launched tasks; see
+[AWS secret injection](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html).
+Temporary IAM task credentials aren't portable app secrets.
 
 ## Freeze and export
 
-Rehearse read-only collection first. Use a final freeze only for the agreed cutover.
-For this fixture, `node scripts/control.mjs freeze` blocks HTTP mutations, report work and schedule execution.
-Run the control command from an authorized database-connected task.
-The [source helper](from-ecs/source/run-task.py) launches the fixture's tagged one-off tasks without credential-bearing arguments.
+Rehearse the read-only inventory first, and freeze writes only during your
+agreed cutover window. In this fixture, `node scripts/control.mjs freeze` blocks
+HTTP mutations, report jobs, and scheduled work; run it from an authorized
+database-connected task (the [source helper](from-ecs/source/run-task.py) runs
+tagged one-off tasks without putting credentials in command arguments).
 
-Disable each native schedule through `update-schedule`, preserving the original complete schedule input.
-Re-read each schedule and verify `State=DISABLED`.
-Suspend service scaling and external deployment/task launchers.
-Scale source worker and web services to zero, then wait for stopped tasks.
-List all tasks in the cluster, including one-off tasks already launched by EventBridge.
-Wait for active database transactions and upload requests to finish.
+Next, stop every source writer in order: disable each EventBridge schedule via
+`update-schedule` (keeping the rest of the schedule definition intact) and
+confirm `State=DISABLED`; pause auto-scaling and any external deploy or task
+launchers; scale source worker and web services to zero and wait for tasks to
+stop; then list all cluster tasks - including one-off tasks EventBridge already
+started - and wait for active database transactions and uploads to finish.
 
-SQS notifications can remain in-flight or delayed after source consumers stop.
-In this fixture, every notification refers to a PostgreSQL `report_jobs` row.
-Failed dispatch leaves `sqs_notified_at` unset. Successful SQL completion precedes SQS acknowledgement.
-SQS can redeliver messages, so completion is idempotent by report ID. See [AWS delivery semantics](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html).
+SQS messages can stay in flight or delayed even after ECS workers stop. In this
+fixture, each SQS notification points to a PostgreSQL `report_jobs` row: failed
+dispatch leaves `sqs_notified_at` unset, and SQL completion commits before SQS
+acknowledgement. Because SQS can redeliver messages, completion is idempotent by
+report ID; see [AWS delivery semantics](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html).
 
-Preserve every report row, including `state`, `output`, `completed_at` and `available_at`.
-The destination ignores notification receipts and uses the preserved SQL rows.
-Do not copy arbitrary SQS payloads into this fixture's report table.
-An application whose only job state exists in SQS needs its own verified transfer or source-drain procedure.
-The fixture's reports commit output inside PostgreSQL. External payments, emails and other side effects need their own idempotency boundary.
+Preserve every `report_jobs` row (`state`, `output`, `completed_at`, and
+`available_at`) so the destination works straight from SQL and ignores old SQS
+notifications. Don't copy raw SQS payloads into this fixture's report table - if
+an app stores job state only in SQS, build and test a dedicated drain or
+transfer step. Because this fixture only writes report output to PostgreSQL,
+external side effects like payments or emails need their own idempotency guard.
 
-The protected exporter requires frozen controls and a source execution inventory.
-Supply `EXPORT_DIR`, `SOURCE_INVENTORY_FILE`, database settings and storage settings through protected runtime configuration.
-Run the exporter on a machine with private RDS reachability and a compatible `pg_dump`.
-The exporter captures one shared SQL snapshot, exact rows, source code and separate object bytes.
-The source inventory must identify disabled schedules and stopped execution. Saved boolean fields alone do not stop AWS resources.
+The exporter requires frozen app controls and a source execution inventory, plus
+`EXPORT_DIR`, `SOURCE_INVENTORY_FILE`, database settings, and storage settings
+from your protected environment. Run it on a host that can reach private RDS
+with a compatible `pg_dump`. The exporter captures one consistent SQL snapshot,
+exact rows, source code, and object bytes separately. Remember that boolean
+flags in
+your inventory file don't stop AWS resources themselves - they only record that
+you checked them.
 
-Set `APP_DIR` to the source checkout on that tool host, and choose a new protected export directory:
+Set `APP_DIR` to the source checkout on that tool host and pick a fresh
+protected export directory:
 
 ```sh
 export APP_DIR=/srv/portal-source
@@ -146,16 +174,18 @@ export SOURCE_INVENTORY_FILE=/secure/ecs-inventory/execution.json
 }
 ```
 
-Set the execution fields only after fresh native responses confirm zero service counts, stopped tasks and disabled schedules.
-The file names identify the supporting protected responses in the source inventory directory.
-Keep the complete native inventory beside the export for review.
-The verifier checks required execution fields and the inventory checksum; the verifier does not query AWS or validate supporting response files.
+Fill in those execution fields only after fresh AWS responses confirm zero
+service counts, stopped tasks, and disabled schedules, and keep the full
+inventory files alongside the export for review. Note that `verify-export.mjs`
+checks these required fields and the inventory checksum, but it doesn't query
+AWS or validate the supporting response files.
 
-For RDS, load `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` from the protected source settings.
-Set `PGSSLMODE=verify-full` and `PGSSLROOTCERT` to the trusted RDS certificate bundle on the tool host.
-Do not set the destination's multi-host `DATABASE_URL` during this native source export.
-Load `BUCKET_NAME`, `AWS_REGION` and the authorized export identity's AWS profile or credentials without printing values.
-Then run from the source checkout:
+Load `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE` for RDS from
+your protected source settings, set `PGSSLMODE=verify-full`, and point
+`PGSSLROOTCERT` at the trusted RDS certificate bundle on the tool host (don't
+set the destination's multi-host `DATABASE_URL` during this export). Load
+`BUCKET_NAME`, `AWS_REGION`, and the export identity's AWS profile or
+credentials without printing them, then run from the source checkout:
 
 ```sh
 cd "$APP_DIR"
@@ -165,103 +195,139 @@ node scripts/verify-export.mjs
 
 ## Move onto the Stack
 
-Use the shared procedure for app settings, private object storage, releases and traffic routing.
-Build the example's `Containerfile`. Keep exports and runtime secrets outside the build context.
-Set `QUEUE_BACKEND=postgres`, remove `SQS_QUEUE_URL` and replace task identity with scoped destination object credentials.
-Replace source `PG*` settings with the Stack destination database configuration.
-Use `node execution.mjs` as `jobs_command` and `node database.mjs` as `migration_command`.
-The asset directory is `/app/web`, and the health path is `/healthz`.
+Follow the shared container procedure for app settings, private object storage,
+releases, and traffic routing. Build the example's `Containerfile` with exports
+and runtime secrets kept outside the build context. Set `QUEUE_BACKEND=postgres`,
+drop `SQS_QUEUE_URL`, replace task IAM access with scoped destination storage
+credentials, and replace the source `PG*` variables with the Stack's database
+configuration. Set `jobs_command` to `node execution.mjs`, `migration_command`
+to `node database.mjs`, `asset_directory` to `/app/web`, and `health_url_path`
+to `/healthz`.
 
-The app copies the current Stack Node helper unchanged for the destination multi-host `DATABASE_URL`.
-Native single-address RDS connections use node-postgres with certificate verification instead.
+For the destination's multi-host `DATABASE_URL`, the app includes the current
+Stack Node database helper unchanged; single-address native RDS connections use
+`node-postgres` with TLS certificate verification instead.
 
-The managed path now uses `database_moving_in.through_relay: true` and the normal Stack URLs.
-PgBouncer on the source relay terminates verified RDS TLS; Stack connections reach the relay over WireGuard.
-The [managed RDS procedure](from-ecs/source/database-last.md) replaces the earlier standalone middle phase.
-Its managed native measurement is separate from the earlier standalone timings.
-The database archive and source schema retain the original bcrypt verifiers, UUIDs, ownership and migration ledger.
-Returning users can use existing passwords. Host-bound cookies may require signing in again at the destination hostname.
+The managed move uses `database_moving_in.through_relay: true` alongside the
+normal Stack URLs: PgBouncer on the source relay terminates verified RDS TLS,
+and Stack servers reach the relay over WireGuard. The
+[managed RDS procedure](from-ecs/source/database-last.md) replaces the earlier
+standalone middle phase, with its own separate timing measurements. Because the
+database keeps the original bcrypt hashes, UUIDs, ownership, and migration
+ledger, returning users keep their existing passwords (they may just need to
+sign in again if cookies are bound to the old hostname).
 
-The [disposable replay](from-ecs/testing.md) checks exact rows before login changes sessions.
-Object import uses conditional creation and reads every imported object back for SHA-256 verification.
-A private destination bucket and actual destination authorization require a real provider check.
+The [disposable replay](from-ecs/testing.md) compares exact rows before any
+login modifies sessions, and object import uses conditional creation followed by
+a read-back SHA-256 check on every object. Still verify your real private
+destination bucket and credentials against the actual provider.
 
 ### Database order and replication
 
-The default move leaves the database until the application and other services work at the destination.
-A managed RDS instance cannot itself become a WireGuard host.
-A database-last RDS move therefore needs an approved private VPC network path, potentially through a temporary WireGuard relay.
-Measure latency and prove RDS remains private before choosing that path.
+The standard move leaves PostgreSQL on RDS until the app and other services are
+working on the Stack. Because a managed RDS instance can't join WireGuard itself,
+a database-last move needs an approved private VPC path - typically a temporary
+WireGuard relay. Measure round-trip latency and confirm RDS stays private before
+picking that path.
 
-Move the database into the Stack by logical replication only, after the app and other services move.
-Point `database_moving_in` at the source relay connected directly to RDS PostgreSQL, never at another pooler.
-Use `copy_the_database_moving_in` and `switch_to_the_database_moving_in`, which runs its relay fleet stage for `through_relay: true`, from the
+Move the database into the Stack with logical replication only after the app
+moves. Point `database_moving_in` at the source relay connected directly to RDS
+PostgreSQL (never behind another pooler), and run `copy_the_database_moving_in`
+and `switch_to_the_database_moving_in` (which runs its relay stage when
+`through_relay: true`) from the
 [Stack procedure](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md).
-Keep exports for recovery and independent replay; do not restore the archive into the managed destination or use a database-first alternative.
+Keep the `pg_dump` export for recovery and independent replay rather than
+restoring it into the managed destination or moving the database first.
 
-RDS logical replication requires the relevant roles and `rds.logical_replication=1`.
-The static setting needs a reboot when changed on an existing instance.
-The fixture sets the parameter before its initial boot. See [RDS logical replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html).
+RDS logical replication requires the appropriate roles and
+`rds.logical_replication=1`, which is a static parameter that requires a reboot
+when changed on an existing instance (the fixture enables it before first boot;
+see [RDS logical replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.FeatureSupport.LogicalReplication.html)).
 
-The managed rehearsal exercised the warm relay fence, ready/streaming subscription, unchanged app/jobs containers, durable replay and full-row preservation on both formation members.
-Save command pause parts and actual HTTP recovery separately.
-Follow the Stack procedure for source defaults, sequence/large-object transfer, rollback and slot cleanup rather than adding a parallel manual switch.
+The managed rehearsal tested the warm relay fence, streaming subscription,
+unchanged app and jobs containers, durable replay, and full-row verification on
+both database nodes. Record command pause durations and actual HTTP recovery
+time separately, and follow the Stack procedure for source defaults, sequence
+and large-object transfer, rollback, and slot cleanup instead of writing a
+custom manual switch.
 
-Logical replication does not copy DDL, sequence state or large objects.
-See [PostgreSQL restrictions](https://www.postgresql.org/docs/17/logical-replication-restrictions.html).
-The live managed fixture adds a non-public schema with a sequence and a large object, including owner and grants. Inventory another app's schema independently; this fixture does not establish universal compatibility.
+Because logical replication doesn't copy DDL, sequence positions, or large
+objects (see [PostgreSQL restrictions](https://www.postgresql.org/docs/17/logical-replication-restrictions.html)),
+the live managed fixture includes a non-public schema with a sequence and a
+large object (plus owner and grants). Still inventory your own app's schema
+independently rather than assuming this fixture covers every database feature.
 
 ## Verify accounts and execution
 
-Before destination writes, compare every application row and private-object hash against the protected export.
-Log in as both returning users and check stable IDs, owned records, private downloads and guessed-ID refusal.
-Create and edit a record, upload another private document and revoke a session across two web processes.
+Before sending any destination writes, compare every application row and private
+object hash against the protected export. Sign in as both returning users to
+verify stable IDs, owned records, private downloads, and guessed-ID refusals,
+then create and edit a record, upload a new private file, and confirm logout
+revokes the session across two web processes.
 
-Keep destination workers paused until source launchers and workers are stopped.
-Run the destination worker without AWS queue credentials or access to the source queue.
-Check pending, completed and delayed reports separately.
-Interrupt an actual worker transaction and verify the unfinished report remains available.
-Redeliver a source notification and verify the original completed output remains unchanged.
+Keep destination workers paused until all source launchers and workers are
+stopped, then start the destination worker with no AWS queue credentials or
+access to SQS. Verify pending, completed, and delayed reports separately,
+interrupt a live worker transaction to confirm unfinished reports stay queued,
+and test that redelivering an old source notification leaves completed output
+untouched.
 
-Continuous web and jobs processes must reconnect through the brief interval with no writable database. The destination jobs command retries database availability errors on its next cycle; one-shot jobs and unexpected errors still fail visibly.
+Long-running web and jobs processes need to reconnect automatically across the
+brief window when no writable database is available. The destination jobs
+process retries database availability errors on its next poll cycle, while
+one-shot jobs and unexpected errors still fail visibly.
 
-The destination jobs command checks the current UTC hour every minute.
-The schedule receipt, expired-session deletion and completion commit together.
-Restarting or overlapping destination jobs processes produces one receipt per hour.
-Historical missed hours are not replayed. The next run removes all currently expired sessions.
+Every minute, the destination jobs process checks the current UTC hour and
+commits the schedule receipt, expired-session cleanup, and completion together.
+Restarting or overlapping jobs processes still writes only one receipt per hour.
+Missed past hours aren't replayed, since the next run deletes all currently
+expired sessions anyway.
 
 ## Cut over and define rollback
 
-Prepare destination routing, HTTPS, cookies, callbacks and external webhook settings before the final freeze.
-Record the last accepted source write and first accepted destination write.
-Record failed write requests and execution ownership throughout the switch.
-Keep the source endpoint unable to accept writes while cached traffic drains.
+Set up destination routing, HTTPS, cookies, callbacks, and external webhooks
+before the final freeze. Record the last accepted source write, the first
+accepted destination write, any failed writes, and which side owns execution at
+each step, while keeping the old endpoint blocked from writes as cached traffic
+drains.
 
-Before destination writes, traffic can return to the preserved source after source execution deliberately resumes.
-After destination writes, freeze again and reconcile rows, objects, report output and schedule receipts before returning.
-RDS receiving new source writes after the destination switch invalidates a simple traffic-only rollback.
-Keep the source and protected exports for the migration's agreed recovery window.
+Until the destination accepts its first write, you can roll back by resuming
+execution on the preserved source and reversing the traffic switch. Once the
+destination accepts writes, rolling back requires freezing again and reconciling
+rows, objects, report output, and schedule receipts first - letting RDS accept
+new writes after cutover breaks a simple traffic-only rollback. Keep the old
+resources and protected exports through your agreed recovery window.
 
 ## Retire the source
 
-Remove only recorded resources after acceptance.
-Delete source services, tasks, schedules, scaling, unused task revisions, IAM roles and temporary network access.
-Handle RDS instances, snapshots, replication slots, secrets, S3 versions, queues, dead-letter queues, logs and ECR separately.
-Deleting an ECS service does not remove the application's AWS backends.
+After acceptance, delete only the resources in your recorded inventory: ECS
+services, tasks, EventBridge schedules, auto-scaling rules, unused task
+revisions, IAM roles, and temporary network paths. Clean up RDS instances,
+snapshots, replication slots, secrets, S3 object versions, SQS queues and
+dead-letter queues, log groups, and ECR repositories separately, since deleting
+an ECS service leaves its AWS backends behind.
 
-Verify fresh service lists against the recorded IDs and tags.
-The [fixture cleanup](from-ecs/source/README.md#cleanup-by-recorded-identity) describes the source resource boundaries.
-Retained AWS services must remain listed as dependencies.
+Verify fresh AWS listings against your recorded IDs and tags (see
+[fixture cleanup](from-ecs/source/README.md#cleanup-by-recorded-identity) for
+resource boundaries), and keep any retained AWS services documented as active
+dependencies.
 
 ## EC2-hosted ECS tasks: documented, not live-tested
 
-Inventory container instances, Auto Scaling groups, capacity providers, launch templates and instance roles.
-Export bind mounts, attached volumes and host-held configuration before terminating instances.
-EFS needs a separate byte export and storage-interface assessment for either Fargate or EC2 tasks.
-Confirm no unrelated service shares a host or volume before retiring capacity.
-Host state, EFS behavior and EC2 capacity shutdown are outside this example's proof.
+If your ECS tasks run on EC2 instances instead of Fargate, also inventory
+container instances, Auto Scaling groups, capacity providers, launch templates,
+and instance IAM roles, and export any bind mounts, attached volumes, or
+host-local config before terminating instances. EFS requires a separate byte
+export and storage-layer review on both Fargate and EC2. Confirm no unrelated
+service shares an EC2 host or volume before removing capacity. Host state, EFS
+behavior, and EC2 capacity shutdown aren't covered by this example's live tests.
 
 ## Evidence
 
-The [versioned test record](from-ecs/test_record.md) names versions, checks, failures and untested branches.
-The native AWS handoff and database measurement are recorded separately from standalone regression checks and independent export replay.
+See the [versioned test record](from-ecs/test_record.md) for exact versions,
+checks, failures, and untested branches. Native AWS handoff and database timing
+results are tracked separately from standalone regression checks and independent
+export replays.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

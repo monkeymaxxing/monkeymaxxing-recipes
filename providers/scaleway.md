@@ -13,103 +13,115 @@ vetted_method: script-tests
 
 # Scaleway Instances
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-Scaleway calls a server an **Instance**, a server type a **commercial type**, and a location a **zone**.
-Follow the shared [script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts),
+Scaleway calls a server an **Instance**, a server size a **commercial type**,
+and a location a **zone**. Follow the shared
+[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts),
 [enrollment contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#enroll-a-server-before-the-first-mmx-run),
-and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup): accounts in
+and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup)
+(accounts in
 [chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md),
-servers in [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md).
+servers in
+[chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md)).
 
 ## The provider's web console
 
-The person sees the servers in the Scaleway console, at the Instances list:
+You can view the servers in the Scaleway console under Instances at
 <https://console.scaleway.com/instance/servers>.
 
 ## Credentials on the systems desk
 
-The person owns the provider token; the coding agent reaches the provider
-through the desk's API proxy, as
-[Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk)
-says.
+You own the provider token, while your coding agent reaches Scaleway through
+the desk's API proxy as described in
+[Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk).
 
-Set `systems_desk_provider_api_url: https://api.scaleway.com/` in `mmx_project_settings.yml`, including the trailing slash.
-The person types the secret key on the laptop with the laptop key command below, and you move it
-to the desk right after the bootstrap. To replace the key later, the person runs
+Set `systems_desk_provider_api_url: https://api.scaleway.com/` in
+`mmx_project_settings.yml` (keep the trailing slash). Enter the secret key on
+your laptop with the laptop key command below, then move the key to the desk
+right after bootstrap. To rotate the key later, run
 `ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path instance/v1/zones/fr-par-1/servers --token-header X-Auth-Token`.
-A server listing uses `http://127.0.0.1:8081/instance/v1/zones/fr-par-1/servers`.
+Through the proxy, server listings hit
+`http://127.0.0.1:8081/instance/v1/zones/fr-par-1/servers`.
 
 ### The laptop key command
 
-The values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
+Values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
 
 - **Script:** `~/example-setup/enter-the-scaleway-key`.
-- **Values:** one, the API key's **secret key** of "The person's API key" below. The access key is not needed.
-- **Shape:** a UUID: 36 characters, 8-4-4-4-12 hexadecimal digits with hyphens.
-- **Read-only call:** `GET https://api.scaleway.com/instance/v1/zones/fr-par-1/servers?per_page=1` with `X-Auth-Token: SECRET_KEY`. HTTP 200 accepts the key.
+- **Values:** one - the API key's **secret key** from "The person's API key" below (the access key isn't needed).
+- **Shape:** a UUID (36 characters: 8-4-4-4-12 hexadecimal digits with hyphens).
+- **Read-only call:** `GET https://api.scaleway.com/instance/v1/zones/fr-par-1/servers?per_page=1` with `X-Auth-Token: SECRET_KEY` (HTTP 200 confirms the key).
 - **Key file line:** the secret key.
 
-
-Scaleway authenticates with the API key's secret key in `X-Auth-Token`, rather than an Authorization
-bearer header. `--token-header X-Auth-Token` makes the command check the token with that header and write
-the root-owned provider token file, which only the API proxy reads, as one line:
+Scaleway authenticates with the secret key in `X-Auth-Token` rather than an
+`Authorization: Bearer` header. Passing `--token-header X-Auth-Token` tells the
+command to test the key with that header and write the root-owned proxy token
+file as one line:
 
 ```
 proxy_set_header X-Auth-Token "TOKEN";
 ```
 
-See [Scaleway authentication](https://www.scaleway.com/en/developers/api). The five provider scripts use
-`curl` and `jq` with the request function below, on the desk through the proxy and on `util01` with
-`util01`'s own secret key, so neither needs Scaleway's command-line tool `scw`. Reason: an API request
-needs only the secret key, while `scw` also needs the access key, the Organization's ID and a zone, which
-`util01`'s jobs do not have.
+See [Scaleway authentication](https://www.scaleway.com/en/developers/api). All
+five provider scripts call Scaleway with `curl` and `jq` via the shared request
+function below - through the proxy on the desk and with `util01`'s own secret
+key on `util01` - so neither machine needs Scaleway's `scw` CLI (which requires
+an access key, Organization ID, and default zone that `util01`'s jobs don't
+have, whereas REST calls need only the secret key).
 
 ### The person's API key
 
-The person makes an API key for an IAM application `example-systems-alex`, with the person's desk account
-name in place of `alex`, scoped to the system's Project, with the permission sets `InstancesFullAccess`,
-`SSHKeysFullAccess` and `BlockStorageReadOnly`. The secret key goes into the proxy as above.
+Create an IAM application named `example-systems-alex` (replacing `alex` with
+your desk account name), scoped to this system's Project, with the permission
+sets `InstancesFullAccess`, `SSHKeysFullAccess`, and `BlockStorageReadOnly`.
+Generate an API key for it and load its secret key into the proxy as above.
 
 ### util01's API key
 
-`util01` creates, lists, powers off and deletes Instances with its own API key, for an IAM application
-`example-systems-util01` that belongs to the Organization and not to a person: the weekly restore drill
-creates and deletes `restore01`, the daily leftover check lists the Instances, and the triage agent's
-server replacements power a failed server off, create its replacement and delete the failed one. Its
-policy grants, in the system's Project only:
+`util01` creates, lists, powers off, and deletes Instances using its own API
+key for an organization-owned IAM application named `example-systems-util01`
+(separate from any person's account). That key powers the weekly restore drill
+(`restore01`), the daily leftover check, and the triage agent's server
+replacements. Scope its policy to this system's Project only:
 
 | Permission set | Why `util01` needs it |
 | --- | --- |
-| `InstancesFullAccess` | Create, list, power off and delete Instances, and their disks, flexible IPs and first-boot data |
-| `SSHKeysReadOnly` | Read the public key the create names |
+| `InstancesFullAccess` | Create, list, power off, and delete Instances along with their disks, flexible IPs, and first-boot data |
+| `SSHKeysReadOnly` | Read the public SSH key named during server creation |
 
-The price script reads Scaleway's public product catalog, which needs no key, so it needs no permission set.
+The price script reads Scaleway's public product catalog without a key, so it
+needs no permission set.
 
-Scaleway's [permission sets](https://www.scaleway.com/en/docs/iam/reference-content/permission-sets/)
-(checked 2026-11-12 in the page's source, `pages/iam/reference-content/permission-sets.mdx` in Scaleway's
-`docs-content` repository) describe `InstancesFullAccess` as "Full access to create, read, list, edit and delete
-Instances", `SSHKeysReadOnly` as "Read access to SSH keys", and offer `InstancesServerStop` and
-`InstancesServerStart` for stopping and starting alone; nothing narrower than `InstancesFullAccess` creates
-and deletes, so `InstancesFullAccess` is the smallest set for the scripts, and it already includes the
-power-off. A policy rule scoped to one Project is the smallest scope Scaleway offers: keep other systems in
-another Project. `set-up-outside-services secrets` asks for the secret key at a hidden prompt and saves it in
-the vault as `util01_provider_api_token`; the scripts read it from `SERVER_PROVIDER_API_TOKEN`. `util01`
-needs no other setting and no program beyond Debian's `curl` and the Stack's `jq`. A key made before this
-Stack version had these two sets already, so a running system widens nothing.
+Scaleway's
+[permission sets](https://www.scaleway.com/en/docs/iam/reference-content/permission-sets/)
+(checked 2026-11-12 in `pages/iam/reference-content/permission-sets.mdx` in
+Scaleway's `docs-content` repo) define `InstancesFullAccess` as "Full access to
+create, read, list, edit and delete Instances" and `SSHKeysReadOnly` as "Read
+access to SSH keys". While `InstancesServerStop` and `InstancesServerStart`
+exist for power actions alone, nothing narrower than `InstancesFullAccess`
+creates and deletes Instances, so it is the smallest set that works (and
+already includes power-off). Scoping the policy to one Project is the narrowest
+boundary Scaleway offers, so keep other systems in separate Projects.
 
-To replace the key after a leak, the person makes a new API key for the same application, runs
-`set-up-outside-services secrets --replace util01_provider_api_token`, the coding agent runs
-`every_server`, and the person deletes the old key in **IAM → API keys**.
+Run `set-up-outside-services secrets` to paste the secret key at a hidden
+prompt and save it in the vault as `util01_provider_api_token`; the scripts
+read it from `SERVER_PROVIDER_API_TOKEN`, requiring no extra settings or tools
+beyond Debian's `curl` and the Stack's `jq`. Keys created on earlier Stack
+versions already had these two permission sets, so nothing widens on upgrade.
+
+To rotate a leaked key, create a new API key for `example-systems-util01`, run
+`set-up-outside-services secrets --replace util01_provider_api_token`, have
+your coding agent run `every_server`, and delete the old key in
+**IAM → API keys**.
 
 ## The provider scripts' request function
 
-Put the function, with the values above it, at the top of each script, after `#!/bin/bash` and
-`set -euo pipefail`. Copy the Project's ID from the Scaleway console's **Project settings** into
-`scaleway_project_id`. The function goes through the API proxy where `SERVER_PROVIDER_API_TOKEN` is
-empty (the coding agent on a desk) and sends the secret key itself where it is set (`util01`'s jobs, and
-the person's own terminal during the first desk's bootstrap). It works in Debian's `bash` and in macOS's
+Place the configuration values and helper functions below at the top of each
+script, right after `#!/bin/bash` and `set -euo pipefail`, pasting your Project
+ID from the Scaleway console's **Project settings** into `scaleway_project_id`.
+When `SERVER_PROVIDER_API_TOKEN` is unset (your coding agent on a desk),
+requests go through the local API proxy; when it is set (`util01`'s jobs and
+your laptop terminal during initial bootstrap), the function sends
+`X-Auth-Token` directly. The function works on both Debian's `bash` and macOS's
 `bash` 3.2.
 
 ```bash
@@ -178,14 +190,15 @@ scaleway_servers() {
 }
 ```
 
-The time limits are 10 seconds to connect and 120 seconds for an answer. The function withholds an error's
-body because an error can repeat the request's first-boot data. Never pass the secret key or first-boot
-data as command-line arguments.
+Timeouts are 10 seconds to connect and 120 seconds for a response. Error bodies
+are withheld because an API error can echo first-boot data. Never pass the
+secret key or first-boot data as command-line arguments.
 
 ## The five provider scripts
 
-Each script is `#!/bin/bash`, `set -euo pipefail`, the values and the functions above, then its own part
-below, in `server_management_scripts/` under the contract's names.
+Assemble each script in `server_management_scripts/` under the contract's file
+names: `#!/bin/bash`, `set -euo pipefail`, the shared values and functions
+above, and its script body below.
 
 `list_the_servers_at_the_provider`:
 
@@ -379,34 +392,44 @@ echo "server $server_id is not stopped after 5 minutes" >&2
 exit 1
 ```
 
-The list script's `power_state` is `running` for a server's `state` `running`, and `stopped` for `stopped`
-and `stopped in place`; `starting`, `stopping` and `locked` pass through as they are. IDs are Scaleway's
-server UUIDs; the server's zone comes from the listing, so the scripts need nothing beyond the ID. Names
-can repeat, so every lifecycle action uses the ID, and the create records the zone's server IDs before the
-POST: when the POST's answer is lost or refused, it looks once more after 30 seconds and accepts only
-exactly one new ID with the exact name; otherwise it stops without a retry. Reason: another POST could
-duplicate an accepted create. Scaleway's exact answer for a type a zone has run out of is not verified, so
-the script retries no error as a capacity refusal.
+`list_the_servers_at_the_provider` maps `running` to `running`, and both
+`stopped` and `stopped in place` to `stopped`; `starting`, `stopping`, and
+`locked` pass through unchanged. Server IDs are Scaleway UUIDs, and each script
+looks up the server's zone from the full listing so callers only need the ID.
+Because names can repeat, lifecycle scripts always act on IDs. Before calling
+`POST /servers`, `create_a_server_at_the_provider` snapshots existing IDs in
+the zone: if the response fails or drops, it waits 30 seconds, re-lists, and
+adopts the new server only if there is a single new ID with that exact name -
+otherwise it stops rather than re-sending the `POST` and risking a duplicate
+instance. Because Scaleway's exact out-of-capacity error hasn't been verified,
+the script doesn't auto-retry capacity failures.
 
-The create makes the server stopped, uploads the first-boot data as the `cloud-init` key, attaches a new
-flexible IPv4 address tagged `server-ID`, and only then powers the server on. Reason: first boot consumes
-the first-boot data, and a flexible address keeps the server's public address across a stop, which the
-dynamic address would not. The power-off is `stop_in_place`, which keeps the server on its machine with its
-disk: the replacement needs the failed server stopped and its disk kept, not the machine released.
-The destroy terminates the server, which deletes it with its local disks but keeps its flexible IPs
-(Scaleway refuses a plain delete of a server stopped in place), then deletes every flexible IP tagged with
-its ID or attached to it. A rerun after a failure finds the leftover addresses by the tag.
+`create_a_server_at_the_provider` creates the Instance stopped, uploads
+first-boot data under the `cloud-init` key, attaches a new flexible IPv4
+address tagged `server-ID`, and only then powers the Instance on. Doing it in
+that order ensures first boot sees the cloud-init data and keeps a stable
+public IP across stops (a dynamic IP would be lost on stop).
+`power_off_a_server_at_the_provider` calls `stop_in_place`, keeping the server
+and its local disk allocated as required during server replacement.
+`destroy_a_server_at_the_provider` runs `terminate` - which deletes both the
+server and its local disks (Scaleway rejects a plain `DELETE` on a server
+stopped in place) - and then deletes any flexible IP tagged with or attached to
+that ID so a retry after an interrupted delete still cleans up stray addresses.
 
-The four scripts above, with `util01`'s path (a shell with `SERVER_PROVIDER_API_TOKEN` set), created a `DEV1-S`
-server in `nl-ams-1` with first-boot data in 24 seconds (root SSH with the named key and the first-boot
-data worked 29 seconds later), stopped it in place in 24 seconds and destroyed it with its disk and address
-in 17 seconds, on a real Project (2026-11-12). A rerun of the destroy for a server already gone removed its
-leftover address. The same create in `fr-par-1` was refused with HTTP 403 `quotas_exceeded`: quotas are
-per zone. Deleting a fully `stopped` server (stopped from the console, not by the script) is not yet proved.
+On 2026-11-12, these four scripts ran on a real Project with
+`SERVER_PROVIDER_API_TOKEN` set (the `util01` path): creating a `DEV1-S` in
+`nl-ams-1` with first-boot data took 24 seconds (root SSH and the first-boot
+marker worked 29 seconds later), `stop_in_place` took 24 seconds, and
+destroying the server, disk, and IP took 17 seconds. Re-running destroy after
+the server was gone also cleaned up a leftover IP. The same create in
+`fr-par-1` returned HTTP 403 `quotas_exceeded`, confirming that quotas are
+per-zone. Deleting a fully `stopped` server (stopped from the console rather
+than by the script) hasn't been live-tested yet.
 
-The Stack's tests (`tests/scaleway_provider_scripts_test.py`) run these blocks, with each `bash` on the
-test machine, against a stand-in for Scaleway's API, through the proxy and with the secret key, including a
-create whose answer is lost and a listing of more than one page.
+The Stack's test suite (`tests/scaleway_provider_scripts_test.py`) runs these
+exact code blocks under every `bash` on the test machine against a mock
+Scaleway API - testing both proxy and direct-token paths, lost create
+responses, and multi-page listings.
 
 `read_the_monthly_price_at_the_provider`:
 
@@ -441,26 +464,32 @@ jq --arg t "$server_type" --arg l "$location" \
     currency: .currency_code}' <<< "$price"
 ```
 
-The price script reads the same catalog as the [Prices](#commercial-type-zone-and-image) paragraph below,
-and turns the hourly price into a monthly estimate with the hours of an average month, as the
-[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts) says.
+The price script queries the same public catalog described under
+[Commercial type, zone, and image](#commercial-type-zone-and-image) below and
+multiplies the hourly rate by 730 hours (an average month), per the
+[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts).
 
 ## Commercial type, zone, and image
 
-Use x86_64 types with a local disk, because the create makes the root disk on the type's local disk:
-`DEV1-M` (3 vCPUs, 4 GB RAM, 40 GB) for `app001` and the other ordinary roles, and `DEV1-L` (4 vCPUs, 8 GB,
-80 GB) as the price screen's bigger option for a heavier app, as [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md)
-asks. `DEV1-S`'s 2 GB of RAM and 20 GB of disk are too small. ARM types need different images, tools and
-containers.
+Choose x86_64 commercial types with a local disk, since the create script
+places the root volume on local SSD: `DEV1-M` (3 vCPUs, 4 GB RAM, 40 GB) for
+`app001` and other standard roles, and `DEV1-L` (4 vCPUs, 8 GB RAM, 80 GB) as
+the larger option for a heavier app per
+[chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md).
+`DEV1-S` (2 GB RAM, 20 GB disk) is too small, and ARM types need different
+images, tools, and containers.
 
-**Stock:** the public
-`GET https://api.scaleway.com/instance/v1/zones/ZONE/products/servers/availability`, in `nl-ams-1`,
-`fr-par-1` or `pl-waw-1`, answers without a key (checked 2026-11-18) and gives each type's `availability`,
-such as `available` or `shortage`. Chapter 1 plans with it, and chapter 3 reads it again before its one
-price screen, as [the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once) says. Before creation, read it again through
-`http://127.0.0.1:8081/` on the desk.
+**Stock:** `GET https://api.scaleway.com/instance/v1/zones/ZONE/products/servers/availability`
+(in `nl-ams-1`, `fr-par-1`, or `pl-waw-1`) is public without an API key
+(checked 2026-11-18) and reports each type's `availability` (such as
+`available` or `shortage`). Chapter 1 plans against it, chapter 3 re-reads it
+before showing the price screen per
+[the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once),
+and the desk checks it again through `http://127.0.0.1:8081/` right before
+creating servers.
 
-**Prices.** Scaleway's public product catalog gives each type's price per hour, and needs no credential:
+**Prices.** Scaleway's public product catalog returns hourly prices with no
+credentials needed:
 
 ```sh
 # On the laptop:
@@ -468,49 +497,66 @@ curl -sS --create-dirs -o ~/example-setup/scaleway-catalog-page-1.json 'https://
 jq '.products[] | select(.product == "DEV1-M") | {product, description, price: .price.retail_price, unit_of_measure}' ~/example-setup/scaleway-catalog-page-1.json
 ```
 
-Read `page=2` too when the type is not on the first page. `retail_price` is `units` plus `nanos`
-billionths of the `currency_code` (euros), per `unit_of_measure` (one hour); the catalog gives no monthly
-price, so show the person the hourly price and 730 times it as a month's estimate. The answer does not say
-whether VAT is included: show the number as Scaleway's catalog price and point the person to the
-[price page](https://www.scaleway.com/en/pricing/virtual-instances/) for tax. The flexible IPv4 address
-is priced apart from the server: the same catalog's product `Zonal Flexible IPv4` (without
-`product_types`) answered 0.005 euros with `unit_of_measure` `ip`, which does not name the period. On
-2026-11-12 the catalog answered `DEV1-S` in `fr-par-1` at 0.008976 euros an hour, on page 2, and the
-Instance API's own `hourly_price` and `monthly_price` in `products/servers` answered `0.0` for every type:
-never show those to the person.
+Check `page=2` too if your type isn't on the first page. `retail_price` is
+`units` plus `nanos` billionths of `currency_code` (euros) per
+`unit_of_measure` (one hour). Because the catalog gives no monthly figure, show
+both the hourly rate and `730 * hourly` as a monthly estimate, label it as
+Scaleway's catalog price (the API doesn't say whether VAT is included), and
+link to Scaleway's [price page](https://www.scaleway.com/en/pricing/virtual-instances/)
+for tax details. Flexible IPv4 addresses are billed separately (in the same
+catalog, `Zonal Flexible IPv4` without `product_types` returned 0.005 euros
+with `unit_of_measure: ip`, without specifying the billing period). Note that
+on 2026-11-12 the catalog priced `DEV1-S` in `fr-par-1` at 0.008976 euros/hour
+on page 2, while the Instance API's own `hourly_price` and `monthly_price`
+fields in `products/servers` returned `0.0` for every type - never show those
+zeroed Instance API fields.
 
-Use Debian 13: `server_image: debian_trixie`, the Marketplace image label, which the create passes as it
-is, and Scaleway resolves to the zone's current image. Scaleway's Debian image includes cloud-init and uses
+Use Debian 13 by setting `server_image: debian_trixie`. The create script
+passes that Marketplace label straight through so Scaleway resolves the zone's
+current Debian 13 image, which ships with cloud-init and uses
 [root for SSH](https://www.scaleway.com/en/docs/instances/how-to/connect-to-instance/).
 
-Check [Organization quotas](https://www.scaleway.com/en/docs/organizations-and-projects/organization/organization-quotas/)
-for the type, total Instances, disks, and IPs, allowing a replacement and `restore01` at the same time.
-Validate identity and payment before requesting increases. Quotas do not reserve stock.
+Check your
+[Organization quotas](https://www.scaleway.com/en/docs/organizations-and-projects/organization/organization-quotas/)
+for the target commercial type, total Instances, disks, and IPs, leaving room
+for both a replacement server and `restore01` at the same time. Complete
+identity and payment validation before requesting quota increases, and remember
+that quotas don't reserve stock.
 
 ## Network and metadata
 
-Attach no Private Network. Scaleway [Private Networks](https://www.scaleway.com/en/docs/vpc/how-to/create-private-network/)
-support custom ranges and automatically generated /22 subnets, which can overlap WireGuard's `10.20.0.0/16`.
-Leave the automatically assigned [security group](https://www.scaleway.com/en/docs/instances/how-to/use-security-groups/)
-permissive, so UFW owns the restrictions. Reason: provider filters can block WireGuard or hide broken guest rules.
+Don't attach a Scaleway
+[Private Network](https://www.scaleway.com/en/docs/vpc/how-to/create-private-network/) -
+its custom ranges and auto-generated `/22` subnets can collide with WireGuard's
+`10.20.0.0/16`. Leave the default
+[security group](https://www.scaleway.com/en/docs/instances/how-to/use-security-groups/)
+permissive so UFW remains the single firewall layer; provider-side filters can
+block WireGuard or mask broken guest rules.
 
-Scaleway's [metadata addresses](https://docs.cloud-init.io/en/latest/reference/datasources/scaleway.html)
-are `169.254.42.42` and `fd00:42::42`, not the EC2 addresses the template blocks. In the copied
-`server_management_scripts/server_first_boot.cloud-config.yml`, replace `169.254.169.254` with
-`169.254.42.42` and `fd00:ec2::254` with `fd00:42::42` in the metadata deny commands, and list both
-addresses in every applicable UFW rule list in `roles/every_server/main.yml`: MMX removes outgoing rules
-absent from the managed list. The create script adds `allow_public_ssh_keys: false` and root's keys to
-the rendered data itself.
+Scaleway's
+[metadata addresses](https://docs.cloud-init.io/en/latest/reference/datasources/scaleway.html)
+are `169.254.42.42` and `fd00:42::42`, not the EC2 addresses blocked in the
+default template. In your copied
+`server_management_scripts/server_first_boot.cloud-config.yml`, swap
+`169.254.169.254` for `169.254.42.42` and `fd00:ec2::254` for `fd00:42::42` in
+the metadata deny commands, and list both addresses in every applicable UFW
+rule list in `roles/every_server/main.yml` (MMX deletes outgoing rules missing
+from its managed list). The create script injects `allow_public_ssh_keys: false`
+and root's authorized keys into the cloud-init data itself.
 
-After first boot, manage `scw-fetch-ssh-keys.service`, `scw-generate-ssh-keys.service`, and
-`scw-signal-booted.service` as stopped, disabled, and masked in `every_server`, and clear only those units'
-failed states. Reason: blocked metadata makes them fail after a reboot. MMX owns the authorized keys;
-preserve host keys. Check that `/etc/cloud/cloud-init.disabled` exists and read the WireGuard public key to
-confirm enrollment; `cloud-init status` reports `disabled` after the Stack creates the marker.
+After first boot, set `scw-fetch-ssh-keys.service`,
+`scw-generate-ssh-keys.service`, and `scw-signal-booted.service` to stopped,
+disabled, and masked in `every_server`, and reset only those units' failed
+states - blocking metadata causes them to fail on reboot, and MMX already owns
+`authorized_keys` (keep existing host keys). Confirm enrollment by checking
+that `/etc/cloud/cloud-init.disabled` exists and reading the server's WireGuard
+public key (`cloud-init status` reports `disabled` once the Stack writes that
+marker).
 
 ## Keys and lifecycle
 
-The coding agent registers a key from the desk, through the proxy, with the person's key:
+Your coding agent registers SSH keys from the desk through the proxy using your
+personal key:
 
 ```sh
 jq -n --arg name 'util01, the mmhotline user' --arg public_key 'ssh-ed25519 AAAA... mmhotline@util01' \
@@ -519,11 +565,14 @@ jq -n --arg name 'util01, the mmhotline user' --arg public_key 'ssh-ed25519 AAAA
   http://127.0.0.1:8081/iam/v1alpha1/ssh-keys | jq '{id, name, fingerprint}'
 ```
 
-Compare the listed `public_key` with the key's line before using the name, and give each key a name no
-other key has: the create accepts exactly one key per name. Register `util01`'s key before the first
-drill, because `util01`'s key can read keys but not add them.
+Verify the returned `public_key` matches your key line before using the key
+name, and give every key a unique name (the create script requires an exact
+single match per name).
+Register `util01`'s key before the first restore drill, because `util01`'s own
+API key can only read keys, not create them.
 
-For a power test, the coding agent stops and starts the server from the desk:
+For a power-cycle test, your coding agent stops and starts the Instance from
+the desk:
 
 ```sh
 ./server_management_scripts/power_off_a_server_at_the_provider --server-id SERVER_ID
@@ -532,25 +581,34 @@ printf '{"action": "poweron"}' | curl -sS --fail-with-body -X POST -H 'Content-T
 ./server_management_scripts/list_the_servers_at_the_provider | jq '.servers[] | select(.id == "SERVER_ID")'
 ```
 
-Wait for `power_state` `stopped`, then `running`. Whether `stop_in_place` cuts the power or shuts the
-operating system down is not checked, so keep the sudden-power-loss test unproved until it is. A server
-stopped in place is still billed.
+Wait for `power_state` to show `stopped`, then `running`. Because it isn't
+verified whether `stop_in_place` cuts power abruptly or shuts down the OS
+cleanly, leave the sudden-power-loss test marked unproved until checked. Note
+that a server stopped in place is still billed.
 
-Use the shared [replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md),
-[removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md), and
-[restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md) procedures.
+Follow the shared
+[replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md),
+[removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md),
+and [restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md)
+procedures.
 
 ## Console and rescue access
 
-Scaleway's [serial console](https://www.scaleway.com/en/docs/instances/how-to/use-serial-console/)
-needs a guest password set beforehand. Apply the Stack's shared root console password,
-then open **CPU & GPU Instances**, select the zone and server, and click **Console**.
-Prove root login before marking `provider_console_and_backup_mmhotline_logins` complete.
-Reason: serial access survives guest network failure.
+Scaleway's
+[serial console](https://www.scaleway.com/en/docs/instances/how-to/use-serial-console/)
+requires a guest password set in advance. Apply the Stack's shared root console
+password, open **CPU & GPU Instances**, select the zone and server, and click
+**Console**. Test root login before checking off
+`provider_console_and_backup_mmhotline_logins`, because serial access is what
+lets you recover when guest networking breaks.
 
-For a failed boot, power off, select **Advanced settings → Use rescue image**,
-save, and power on. Follow [boot modes](https://www.scaleway.com/en/docs/instances/how-to/use-boot-modes/).
-Inspect the original disk read-only first. Rescue has separate network and firewall
-settings, so check rescue access before handling protected data.
-After repair, power off and select **Use local boot** before starting the server.
-Reason: rescue boots a separate operating system rather than the installed disk.
+If a server fails to boot, power it off, select
+**Advanced settings → Use rescue image**, save, and power it on (see Scaleway's
+[boot modes](https://www.scaleway.com/en/docs/instances/how-to/use-boot-modes/)).
+Inspect the original disk read-only first, and check rescue network and
+firewall settings before touching sensitive data. Once repaired, power off and
+switch back to **Use local boot** before starting the server, since rescue
+boots a separate OS instead of the installed disk.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

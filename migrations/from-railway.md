@@ -13,46 +13,48 @@ vetted_method: review-only
 
 # Move from Railway to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-The Railway portal can run independently after exporting PostgreSQL and private bucket objects.
-Phase 1 proves export and a standalone rehearsal. The live cutover also passed account, file, job, and schedule checks.
-The [test record](from-railway/test-record.md) records the measured results and limits.
-Full Stack recovery remains a separate check.
+Once you export PostgreSQL and the private bucket objects, the Railway portal
+runs without any Railway dependency. Phase 1 verifies the export and a
+standalone rehearsal, and the live cutover also passed account, file, job, and
+schedule checks; see the [test record](from-railway/test-record.md) for measured
+timings and limits. Full Stack disaster recovery remains a separate check.
 
 | Railway behavior | Destination behavior and guidance |
 | --- | --- |
-| Source PostgreSQL 18.6 | The Stack uses PostgreSQL 17. Rehearse the actual logical restore before accepting compatibility. |
-| PostgreSQL 18 dump session settings | The restore removes exactly `SET transaction_timeout = 0;` for a source-18 to destination-17 restore. Every remaining SQL error stops restoration. |
-| Railway private database hostname | Use the Stack's multi-host `DATABASE_URL` and the copied Node primary-discovery helper. |
-| Bucket uses virtual-host addressing | Keep `S3_FORCE_PATH_STYLE=false` for Railway. Loopback storage uses `true`. Verify the selected destination's addressing independently. |
-| Node sends `statement_timeout` at login | PgBouncer refuses this startup parameter. Keep a client query timeout and use `SET LOCAL statement_timeout` inside transactions. |
-| First Stack start runs migrations | Create the empty destination database, import the final export, then start the app. The restore tool refuses a migrated database. |
-| Separate worker and Railway cron services | `npm run jobs` handles reports and the five-minute UTC archive schedule inside the Stack job container. |
-| Source worker pause controls reports | Destination pause controls reports and scheduled work, so imported work stays idle until explicitly resumed. |
-| Application-owned bcrypt authentication | Restore `users.password_hash` unchanged. No password reset or external identity service is required. |
-| Host-bound login cookies | Returning users log in at the new hostname. PostgreSQL sessions remain shared across destination web servers. |
-| Trial account | Export while access remains. This guide requires no upgrade or paid source service. Check available credits before starting work. |
+| Source PostgreSQL 18.6 | The Stack runs PostgreSQL 17, so rehearse the actual logical restore before assuming compatibility. |
+| PostgreSQL 18 dump session settings | For a Postgres 18-to-17 restore, the script strips only `SET transaction_timeout = 0;` and stops on any other SQL error. |
+| Railway private database hostname | Switch to the Stack's multi-host `DATABASE_URL` and the copied Node primary-discovery helper. |
+| Bucket uses virtual-host addressing | Keep `S3_FORCE_PATH_STYLE=false` for Railway; local loopback storage needs `true`. Verify your real destination provider's addressing mode separately. |
+| Node sends `statement_timeout` at login | PgBouncer rejects that startup parameter, so keep a client query timeout and set `SET LOCAL statement_timeout` inside transactions instead. |
+| First Stack start runs migrations | Create the empty destination database and import the final export before starting the app - the restore tool refuses a database that already has tables. |
+| Separate worker and Railway cron services | `npm run jobs` runs both report workers and the five-minute UTC archive schedule inside the Stack jobs container. |
+| Source worker pause controls reports | On the destination, the pause flag halts both reports and scheduled runs so imported jobs stay idle until you resume them. |
+| Application-owned bcrypt authentication | Restore `users.password_hash` untouched; no password reset or external auth service is needed. |
+| Host-bound login cookies | Returning users sign in again at the new hostname, and PostgreSQL keeps sessions shared across destination web servers. |
+| Trial account | Export while access is active (no paid upgrade is required), and check remaining credits before starting. |
 
-The example is a hand-written Express portal. Adapt the checks for an application with a different schema or authentication provider.
-Do not claim a full exit while any destination connection still uses Railway database, bucket, worker, or cron services.
+This example is a hand-written Express portal; adapt the checks if your app uses
+a different schema or auth provider. Don't call the migration finished while
+anything on the destination still points at a Railway database, bucket, worker,
+or cron service.
 
 ## 1. Collect the source facts
 
-The coding agent inventories the running application before copying data.
-Record the source Git revision, dependency lockfile, database version, bucket endpoint, addressing mode, and all service variable names.
-Record cron expressions, timezone, command, and the destination for every external integration.
-Record pending and completed jobs, including completed report output.
+Before copying data, the coding agent inventories the running Railway app:
+source Git revision, dependency lockfile, Postgres version, bucket endpoint and
+addressing mode, all service variable names, cron expressions and timezone,
+external integrations, and pending and completed jobs (including completed
+report output).
 
-Obtain repository access, PostgreSQL credentials, the public TCP proxy address, and bucket credentials separately.
-Railway private database hostnames are not reachable from the laptop.
-Use the existing authenticated Railway console or CLI to read the variables and proxy settings.
-Read variable values only into protected files. Print variable names without values.
+Gather repository access, PostgreSQL credentials, the public TCP proxy address,
+and bucket credentials separately - Railway's private database hostnames aren't
+reachable from a laptop. Read variables and proxy details through the
+authenticated Railway console or CLI, saving secret values straight into
+protected files and printing only variable names.
 
-Clone your source repository and record the exact revision:
+Clone your source repository and save a tarball at the exact commit:
 
 ```sh
 git clone YOUR_SOURCE_REPOSITORY source-app
@@ -61,22 +63,25 @@ git -C source-app archive --output="$HOME/railway-export-code.tar" HEAD
 chmod 600 "$HOME/railway-export-code.tar"
 ```
 
-Replace `YOUR_SOURCE_REPOSITORY` with your repository URL.
-Keep database exports and credentials outside the application repository.
-The source repository supplies code, migration SQL, Dockerfile, and `package-lock.json`.
-Code export does not include database rows or file bytes.
+Replace `YOUR_SOURCE_REPOSITORY` with your repository URL, and keep database
+exports and credentials outside the app repository. The repo gives you source
+code, SQL migrations, the Dockerfile, and `package-lock.json`, not database rows
+or uploaded files.
 
-For a final production export, first pause source writes and disable source report and schedule execution through an approved maintenance plan.
-During read-only rehearsal, reuse an already-paused source worker and leave source configuration unchanged.
-The export command checks the application's worker pause but cannot disable Railway's separate cron service.
-The exported PostgreSQL snapshot preserves receipts through the recorded export time.
+Before a final production export, pause source writes and disable Railway's
+worker and cron execution under an approved maintenance window. For a read-only
+rehearsal, leave Railway settings untouched and reuse an already-paused worker.
+Note that the export script verifies the app's worker pause flag, but it can't
+disable Railway's separate cron service - the PostgreSQL snapshot simply records
+receipts as of the export timestamp.
 
 ## 2. Export PostgreSQL and objects
 
-Use Node.js 22 or newer and PostgreSQL 18 `pg_dump` for the source-18 database.
-PostgreSQL does not guarantee loading a newer-major dump into an older server.
-The [PostgreSQL pg_dump documentation](https://www.postgresql.org/docs/18/app-pgdump.html) describes the version boundary.
-The narrow compatibility change applies only to the tested portal schema.
+You need Node.js 22 or newer and PostgreSQL 18's `pg_dump` for the Postgres 18
+source. PostgreSQL doesn't guarantee loading a newer major version's dump into
+an older server (see the
+[PostgreSQL pg_dump documentation](https://www.postgresql.org/docs/18/app-pgdump.html)),
+and the narrow compatibility tweak here applies only to this tested schema.
 
 From the copied `from-railway/` directory, install dependencies:
 
@@ -86,26 +91,26 @@ npm ci --prefix app --omit=dev --no-audit --no-fund
 umask 077
 ```
 
-In a protected directory outside Git, create the three JSON inputs below.
-Fill credential values from existing authorized source exports without printing the values.
+In a protected directory outside Git, create the three JSON files below, filling
+credentials from your authorized source exports without printing them:
 
-`source-database.json` contains `host`, numeric `port`, `user`, `password`, `database`, and `ssl`.
-`host` and `port` identify the public TCP proxy.
-For a verified public certificate, use `"ssl":{"rejectUnauthorized":true}`.
-The tested Railway image has a self-signed certificate, so the rehearsal used `false` for that source connection only.
-TLS still encrypts the connection, but `false` does not authenticate the database server.
-Use a trusted certificate when available.
+- `source-database.json`: `host` and numeric `port` (from Railway's public TCP
+  proxy), `user`, `password`, `database`, and `ssl`. Use
+  `"ssl":{"rejectUnauthorized":true}` whenever you have a verified certificate.
+  Because the tested Railway image used a self-signed certificate, the rehearsal
+  used `false` for that source connection only - TLS still encrypts traffic, but
+  `false` skips server identity verification, so use a trusted certificate if
+  available.
+- `source-storage.json`: `endpoint`, `region`, `bucketName` (the bucket's
+  physical name), `accessKeyId`, `secretAccessKey`, and `"forcePathStyle":false`
+  (see the [Railway bucket documentation](https://docs.railway.com/storage-buckets)).
+- `variable-names.json`: maps each service name (database, web, worker, and
+  cron) to an array of variable names with no secret values. For this example
+  portal, record the source schedule as `*/5 * * * *`, UTC, `npm run cron`; if
+  your app uses a different schedule, update the export manifest and destination
+  code before rehearsing.
 
-`source-storage.json` contains `endpoint`, `region`, `bucketName`, `accessKeyId`, `secretAccessKey`, and `"forcePathStyle":false`.
-Use the bucket's physical name and native S3 credentials.
-The [Railway bucket documentation](https://docs.railway.com/storage-buckets) describes the native bucket interface.
-
-`variable-names.json` maps each service name to an array of variable names.
-Include the database, web, worker, and cron services. Do not include secret values.
-Record the source schedule as `*/5 * * * *`, UTC, `npm run cron` for the example portal.
-For a different source schedule, update the export manifest's schedule and the destination implementation before rehearsal.
-
-Set the input locations and choose a new export directory:
+Point the environment at those files and pick a fresh export directory:
 
 ```sh
 export SOURCE_DATABASE_CONFIG_FILE="$HOME/railway-private/source-database.json"
@@ -116,30 +121,30 @@ export PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump
 node data-transfer.mjs export
 ```
 
-Use your installed PostgreSQL 18 binary path for `PG_DUMP`.
-Expected output starts with `EXPORT_PASS`.
-The command refuses an existing export directory to preserve previous exports.
-The command uses a read-only PostgreSQL transaction and passes the transaction's snapshot to `pg_dump`.
-The manifest records every table's row count and SHA-256, migration checksums, job states, and variable names.
-`snapshot.json` contains exact rows, including user password hashes and session token hashes. Treat `snapshot.json` as private account data.
-The object export follows every listing page and retains every object, including objects without database references.
-Document metadata must match exported byte lengths and SHA-256 hashes.
-Freeze uploads and repeat into a new export directory if concurrent file changes cause a mismatch.
+Set `PG_DUMP` to your installed PostgreSQL 18 binary. Expected output starts
+with `EXPORT_PASS`. The script refuses an existing export directory so it won't
+clobber an earlier run, opens a read-only PostgreSQL transaction, and passes its
+snapshot to `pg_dump`. In `manifest.json`, it records every table's row count
+and SHA-256 hash, migration checksums, job states, and variable names; treat
+`snapshot.json` as sensitive account data because it holds exact rows including
+password and session token hashes. Object export pages through the entire bucket
+(including unreferenced objects) and checks every document's byte length and
+SHA-256 against the database - if concurrent uploads cause a mismatch, freeze
+uploads and export into a new directory.
 
-Preserve `postgres.dump`, `snapshot.json`, `manifest.json`, and `objects/` together.
-Copy the export directory into the rehearsal machine through an authenticated encrypted connection.
-Store the existing synthetic fixture password in a separate mode-600 file for the test.
-Do not put passwords in command arguments, source files, reports, or Git.
+Keep `postgres.dump`, `snapshot.json`, `manifest.json`, and `objects/` together,
+copy them to the rehearsal host over an authenticated encrypted connection, and
+store the synthetic fixture password in a separate mode-600 file. Never put
+passwords in command arguments, source files, reports, or Git.
 
 ## 3. Prepare a disposable destination
 
-The following commands run as root inside an isolated Debian 13 Linux test machine.
-PostgreSQL 17 must already be running on loopback port 5432.
-Install Python 3, Node.js 22, npm, Podman, and PostgreSQL client tools before continuing.
-Use `pg_restore` 18 if your installed client cannot read the archive.
-The tested PostgreSQL 17 client can read the example source archive.
+Run these steps as `root` on an isolated Debian 13 test host with PostgreSQL 17
+already listening on `127.0.0.1:5432` and Python 3, Node.js 22, `npm`, Podman,
+and PostgreSQL client tools installed. The tested Postgres 17 `pg_restore` reads
+this archive fine; switch to `pg_restore` 18 if your client can't read yours.
 
-Use a local S3 test service for the standalone rehearsal:
+Start a local S3 mock for the standalone rehearsal:
 
 ```sh
 podman run -d --name railway-rehearsal-storage --network host \
@@ -147,9 +152,9 @@ podman run -d --name railway-rehearsal-storage --network host \
   docker.io/adobe/s3mock@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
 ```
 
-Wait until `curl --fail http://127.0.0.1:9090/` succeeds.
-The test service proves S3 request and byte compatibility. The test service does not prove production bucket authorization.
-Use a new PostgreSQL database and a new bucket for each rehearsal.
+Wait until `curl --fail http://127.0.0.1:9090/` succeeds. This local mock tests
+S3 request and byte compatibility, not real production bucket authorization.
+Create a fresh PostgreSQL database and bucket for each rehearsal:
 
 ```sh
 export REHEARSAL_NAME=railway_first
@@ -159,16 +164,18 @@ python3 tests/prepare-rehearsal.py
 node tests/create-rehearsal-bucket.mjs
 ```
 
-The helper creates a new database role and database, then writes destination credentials into mode-600 `destination.env`.
-The database URL deliberately tries an unreachable loopback address before the real primary.
-Successful restoration therefore also checks multi-host fallback.
-The helper refuses existing settings. The helper never removes an existing database or role.
+`prepare-rehearsal.py` creates a fresh database role and database and writes
+destination credentials to a mode-600 `destination.env`. It puts an unreachable
+loopback address ahead of the real primary in the URL so the restore also
+exercises multi-host fallback. It refuses to overwrite existing settings and
+never drops an existing database or role.
 
 ## 4. Restore and run customer checks
 
-Keep destination jobs stopped until exact restored rows and object bytes pass comparison.
-Restore only a trusted source archive because restore SQL runs inside the destination database.
-The [pg_restore documentation](https://www.postgresql.org/docs/18/app-pgrestore.html) explains archive execution.
+Leave destination jobs paused until restored rows and object bytes pass exact
+comparison. Only restore archives from a trusted source, since `pg_restore` runs
+SQL inside the destination database (see the
+[pg_restore documentation](https://www.postgresql.org/docs/18/app-pgrestore.html)).
 
 ```sh
 export EXPORT_DIR=/root/railway-private/export-001
@@ -179,39 +186,43 @@ export ALLOW_DISPOSABLE_REHEARSAL=true
 node tests/rehearsal.mjs
 ```
 
-Expected output includes `RESTORE_PASS` and `REHEARSAL_PASS`.
-The restore requires an empty database and refuses overwriting destination object keys.
-Every restored table must match the source snapshot exactly before any login creates a new session.
-The source-18 to destination-17 path removes only the unsupported `transaction_timeout` session setting.
-Restoration uses one SQL transaction and stops on every remaining SQL error.
-If object import fails after database restoration, preserve the failed export and use another empty destination for the next rehearsal.
+Expected output includes `RESTORE_PASS` and `REHEARSAL_PASS`. The restore
+requires an empty database, refuses to overwrite existing bucket keys, and
+compares every restored table against `snapshot.json` before any login touches
+sessions. On a Postgres 18-to-17 restore, it strips only the unsupported
+`transaction_timeout` line, runs the SQL in a single transaction, and stops on
+any other error. If object import fails after the database loads, keep the
+export and start the next rehearsal against a fresh empty destination.
 
-The rehearsal logs in Barbara and Michael using their existing passwords and checks preserved UUIDs.
-The rehearsal also checks sessions across two web servers, owner restrictions, CRUD, file bytes, logout, and new registration.
-Queue checks resume only the isolated copy, interrupt a locked transaction, and run concurrent workers.
-Schedule checks run two schedulers for one UTC occurrence and verify a single committed archive operation.
-The actual jobs entry point completes an HTTP-enqueued report and exits cleanly on SIGTERM.
-Results are saved in `restore-result.json` and `rehearsal-result.json` inside `EXPORT_DIR`.
-The rehearsal changes the restored copy. Do not use the tested copy as a final production import.
+`rehearsal.mjs` signs in as Barbara and Michael with their existing passwords,
+checks preserved UUIDs, tests shared sessions across two web servers, ownership
+rules, CRUD, file bytes, logout, and new registration. It then unpauses only
+this isolated copy to test queue locking, an interrupted transaction, concurrent
+workers, duplicate-safe UTC scheduling across two schedulers, and clean
+`SIGTERM` shutdown of `npm run jobs`. Results go into `restore-result.json` and
+`rehearsal-result.json` inside `EXPORT_DIR`. Because the rehearsal modifies
+data, never reuse that database as your final production import.
 
-For an independent replay, copy the original export into a separate private directory.
-Choose a different `REHEARSAL_NAME`, settings directory, and `REHEARSAL_FIRST_PORT`.
-Repeat sections 3 and 4 without help from the implementation session.
+To run an independent replay, copy the original export into a separate private
+directory, choose a new `REHEARSAL_NAME`, settings directory, and
+`REHEARSAL_FIRST_PORT`, and repeat sections 3 and 4 from scratch.
 
 ## 5. Prepare the Stack release
 
-Build the application image from `app/Dockerfile` with `app/` as the build context.
-Keep the original migration SQL files byte-for-byte because the restored ledger records migration checksums.
-Run `npm run migrate` during deployment before starting web and jobs containers.
-The web and job entry points do not apply migrations themselves.
+Build the container image from `app/Dockerfile` using `app/` as the build
+context, keeping migration SQL files byte-for-byte identical because the
+restored ledger checks their checksums. Run `npm run migrate` during deployment
+before starting web and jobs containers, since neither entry point runs
+migrations on its own.
 
-Add the following app entry under `vars.apps` in your systems repository's `mmx_project_settings.yml`.
-Replace the example image, database name, R2 endpoint, and bucket with your destination values.
-Choose two available web ports from the Stack's app-port range, TCP 8001 through 8099.
-Start with one web process per app server and count each process's database pool.
-Include both release generations, job processes, and direct migration connections in the peak connection budget.
-Follow the Stack's admission rule and add PgBouncer before the calculated total exceeds 70 connections.
-Size the combined PgBouncer backend pools for every admitted database. The default pool size does not fit an unlimited number of apps.
+Add the app entry below under `vars.apps` in `mmx_project_settings.yml`,
+replacing the example image, database name, R2 endpoint, and bucket with your
+own values and picking two unused web ports from TCP 8001-8099. Start with one
+web process per app server and budget every process's connection pool -
+including overlapping release generations, jobs containers, and direct migration
+connections. Follow the Stack's admission rule and add PgBouncer before the
+total crosses 70 connections, sizing combined PgBouncer pools across all
+admitted databases (the default pool size won't cover unlimited apps).
 
 ```yaml
 vars:
@@ -246,11 +257,14 @@ vars:
           sql: select count(*) = 2 from schema_migrations
 ```
 
-The Stack supplies `DATABASE_URL`, `DATABASE_READ_URL`, `PORT`, and `WEB_CONCURRENCY`.
-The portal reads through the primary pool. `DATABASE_READ_URL` is available but unused.
-The uploads stay in R2, so the two S3 key variables are the app's R2 key. The setup makes that key and its vault keys, and `production_uploads_r2_key_variables` names its two variables.
-Pass the app's vault keys through the deployment playbook's `app_secrets`. Never retain Railway credentials in destination containers.
-For the app named `railway_portal`, add the following entries to each production app-server and jobs-server `app_secrets` mapping:
+The Stack supplies `DATABASE_URL`, `DATABASE_READ_URL`, `PORT`, and
+`WEB_CONCURRENCY` (this portal reads from the primary pool, so
+`DATABASE_READ_URL` goes unused). Because uploads live in R2, the two S3 key
+variables map to the app's R2 key generated by setup via
+`production_uploads_r2_key_variables`. Pass the vault keys through `app_secrets`
+in the deployment playbook and never leave Railway credentials in destination
+containers. For `railway_portal`, add these entries to each production
+app-server and jobs-server `app_secrets` block:
 
 ```yaml
 app_secrets:
@@ -259,137 +273,160 @@ app_secrets:
   railway_portal_S3_SECRET_ACCESS_KEY: "{{ .secrets.railway_portal_S3_SECRET_ACCESS_KEY }}"
 ```
 
-The setup (`set-up-outside-services`) makes the three matching vault keys. Nobody adds them by hand. Preserve existing apps' entries in each mapping.
-Staging uses the corresponding `staging_railway_portal_*` vault values with the unprefixed mapping keys shown above.
-For a laptop or staging, run `npm run seed-test-data` with its own `APP_URL` and runtime `FIXTURE_PASSWORD`.
-Do not import production accounts or documents into a developer's laptop database or staging test data.
-Do not install a server cron timer or a second Railway-style cron container.
-Every job container may attempt the archive occurrence because the PostgreSQL receipt prevents duplicate committed work.
+`set-up-outside-services` creates those three vault keys automatically, so nobody
+adds them by hand. Keep existing apps' entries in each mapping intact; on
+staging, keep the unprefixed left-hand keys above and point them to the
+`staging_railway_portal_*` vault keys. For a laptop or staging environment, seed
+synthetic data with `npm run seed-test-data` (setting `APP_URL` and
+`FIXTURE_PASSWORD`) instead of copying production accounts or documents. Don't
+add a host cron timer or a second cron container - every job container can run
+the archive loop safely because the PostgreSQL receipt prevents duplicate work.
 
-For a production-only migration, exclude the app from staging before running the shared playbooks.
-Use the installed Stack's tested environment-selection mechanism. A missing staging tag alone does not exclude an app.
-Keep staging's own database and credentials separate.
+For a production-only move, exclude the app from staging using the Stack's
+environment-selection setting before running shared playbooks (simply omitting a
+staging image tag doesn't exclude an app), and keep staging's database and
+credentials separate.
 
-Create the destination database before the final import. Do not start the portal or run its migrations yet.
-Apply only the required database stages and their dependencies through the Stack's utility-server procedure.
-Verify that the database is empty and the imported `controls.worker_paused` value will keep jobs idle.
-After the final import passes, run the normal configuration and deployment procedures.
-The preserved migration ledger makes the deployment migration command a checked no-op.
+Create the empty destination database first through the Stack's utility-server
+procedure - applying only the required database stages and dependencies -
+without starting the app or running migrations yet. Confirm the database is
+empty and that the imported `controls.worker_paused` value will keep jobs idle.
+Once the final import passes, run the normal configuration and deploy
+procedures; because the migration ledger is already intact, the deploy's
+migration step becomes a verified no-op.
 
-Before opening production traffic, verify the actual image, secure cookies over HTTPS, real private R2 access, and sessions across two app servers.
-Run the Stack's Node database-switchover check and portal HTTP writes through `switch_database_primary`, without restarting the app.
-Run an initial migration-only restore drill before adding data-dependent restore queries.
-Then verify accounts, ownership, records, jobs, and separately restored object bytes.
-Follow the systems repository's deployment and rollback procedure for the production release.
+Before opening production traffic, verify the running image, `Secure` cookies
+over HTTPS, real private R2 access, and shared sessions across two app servers.
+Run the Stack's Node switchover check and portal writes during
+`switch_database_primary` without restarting containers, run an initial
+migration-only restore drill before adding data-dependent queries, then verify
+accounts, ownership, records, jobs, and separately restored object bytes. Follow
+your systems repository's deployment and rollback procedure for the production
+release.
 
 ## 6. Freeze, import, and switch users
 
-Phase 1 changes no DNS and stops no source service.
-A live cutover needs approval for source maintenance, destination deployment, and the later source deletion.
-Approval of a rehearsal does not authorize deleting production resources.
+Phase 1 touches no DNS and stops no Railway service. A live cutover needs
+separate approval for source maintenance, destination deployment, and later
+source deletion - approving a rehearsal doesn't authorize deleting production
+resources.
 
-Before maintenance, prepare the destination image, private storage, hostname, credentials, and empty database.
-Verify the runtime pull token can read the exact private image.
-Prepare uploaded-file backups through the Stack's uploads-backup procedure before admitting an app with uploads.
-Keep the protected original export until the final export and destination checks pass.
+Before maintenance starts, prepare the destination image, private bucket,
+hostname, credentials, and empty database, confirm the runtime pull token can
+fetch the private image, and set up uploaded-file backups via the Stack's
+uploads-backup procedure. Keep the protected rehearsal export until the final
+export and live destination checks pass.
 
-Record each cutover event in UTC:
+Log every cutover milestone in UTC:
 
-1. Record the last successful source request and the maintenance start time.
-   Stop the source web deployment so every HTTP write stops, including login sessions and file uploads.
-   The example portal has no read-only maintenance switch.
-   Stopping only its worker leaves customer writes enabled.
-2. Stop the source worker. Disable Railway's cron schedule and stop any cron execution already running.
-   Re-read the service settings and runtime stop flags. Confirm the old web endpoint no longer serves requests.
-   Railway can retain deployment status `SUCCESS` after stopping a deployment. Check `deploymentStopped=true` instead.
-   Keep source PostgreSQL and the bucket running for the export.
-3. Export into a new protected directory with section 2's command.
-   The saved export includes pending jobs, completed outputs, schedule receipts, password hashes, permissions, and object bytes.
-   Verify source rows and receipts remain unchanged after execution stops.
-4. Import into the empty destination database and private bucket using section 4's restore command.
-   Require exact table digests and object byte hashes before logging in.
-   Do not run the destructive disposable-rehearsal suite against the final production copy.
-5. Start the app through the Stack's normal configuration and release procedures.
-   Keep the imported worker pause enabled during account and file checks.
-   Verify the exact release on each destination app server.
-6. Log in as both existing users with their existing passwords over the destination HTTPS hostname.
-   Check stable user IDs, administrator permission, owned records, document bytes, and completed report output.
-   Check that each user cannot read another user's record, document, or report.
-   A non-administrator must not control the worker.
-7. Confirm source report and cron execution remain disabled.
-   As the existing administrator, select **Resume worker** at the destination.
-   Verify each imported pending report completes with the expected output.
-   Verify the destination's five-minute UTC schedule creates a new receipt without duplicate occurrences.
-8. Publish the destination hostname as the application's entry point and update links and integrations.
-   Record the first successful destination request after maintenance.
-   Measure downtime from source unavailability until the verified destination is available to users.
-   Record export, import, deployment, verification, and traffic-switch durations separately.
+1. Record the last successful source request and the maintenance start time,
+   then stop the Railway web deployment so all HTTP writes - including logins
+   and uploads - stop. Because this portal has no read-only switch, stopping
+   only the worker leaves customer writes open.
+2. Stop the Railway worker, disable the Railway cron schedule, and stop any
+   in-flight cron run. Re-read service settings and confirm the old web endpoint
+   no longer responds (Railway can still show deployment status `SUCCESS` after
+   stopping, so check `deploymentStopped=true` instead). Leave Railway
+   PostgreSQL and the bucket running for the export.
+3. Run the section 2 export command into a fresh protected directory. Confirm
+   source rows and receipts stay frozen after execution stops; the export
+   captures pending jobs, completed output, schedule receipts, password hashes,
+   permissions, and object bytes.
+4. Load the export into the empty destination database and private bucket with
+   section 4's restore command, requiring exact table digests and object byte
+   hashes before signing in. Never run the destructive rehearsal suite against
+   the final production database.
+5. Start the app through the Stack's normal configuration and release
+   procedures while keeping the imported worker pause active during checks, and
+   verify the running release on every app server.
+6. Sign in over the destination HTTPS hostname as both existing users with their
+   existing passwords, verifying stable user IDs, admin permissions, owned
+   records, document bytes, and completed reports. Confirm users can't access
+   another user's data and non-admins can't control the worker.
+7. Confirm Railway's worker and cron are still off, then sign in as the admin
+   and click **Resume worker** on the destination. Verify pending imported
+   reports complete cleanly and the five-minute UTC schedule writes a single new
+   receipt without duplicates.
+8. Switch traffic to the destination hostname, update links and integrations,
+   and record the first successful destination request. Measure total downtime
+   from source stop to verified destination availability, and track export,
+   import, deploy, verification, and traffic-switch times separately.
 
-Only one location may execute reports or scheduled work after the export boundary.
-For the example, schedules archive reports older than 30 days.
-A new schedule receipt proves execution, but does not prove archiving when no report is old enough.
-The destination schedule records the current five-minute occurrence. Missed occurrences are not replayed automatically.
-The next run still finds every completed report older than 30 days.
-For schedules that send messages or charge customers, define and test catch-up behavior before migration.
+Only one side may run reports or scheduled tasks after the export boundary. In
+this example, the schedule archives reports older than 30 days, so a new receipt
+confirms the scheduler ran even if no report is old enough to archive yet.
+Missed five-minute windows aren't replayed, since the next run still catches all
+completed reports older than 30 days; if your schedules send messages or charge
+customers, define and test catch-up behavior before migrating.
 
-Do not report a rehearsal duration as guaranteed production downtime.
-An HTTP health check alone does not prove accounts, private storage, or jobs work.
-Keep the source intact until destination checks pass without any Railway connection.
+Don't treat rehearsal timings as guaranteed production downtime, and don't treat
+an HTTP health check alone as proof that accounts, private files, and jobs work.
+Keep Railway intact until every destination check passes with zero Railway
+connections.
 
 ## 7. Your own domain and rollback
 
-Railway owns the `up.railway.app` hostname. You cannot move that hostname to another provider.
-A different destination hostname requires users to log in again because login cookies are bound to their hostname.
-Restored password hashes preserve the existing passwords. No password reset is required for this portal.
-Update bookmarks, website links, webhook destinations, and authentication redirect URLs where applicable.
+Because Railway owns `up.railway.app`, you can't take that hostname with you.
+Moving to a new hostname means users have to sign in again (cookies are bound to
+their hostname), though restored password hashes keep their existing passwords
+working with no reset. Update bookmarks, links, webhooks, and OAuth or auth
+redirect URLs accordingly.
 
-If you own a custom domain, give the coding agent access to its DNS provider.
-The agent must add the chosen hostname to the destination's routing and verify HTTPS before changing public DNS.
-Lower a changeable DNS record's TTL before maintenance when the DNS provider supports that change.
-Then replace the source DNS target with the destination's target and verify resolution and actual requests.
-Keep users out of the old source during DNS propagation so customer writes cannot split between databases.
-For Cloudflare Tunnel, the hostname needs both tunnel ingress and the Stack's application routing configuration.
-A saved DNS record alone does not prove that requests reach the right app.
+If you're moving a custom domain, give the coding agent access to its DNS
+provider. Add the hostname to destination routing and verify HTTPS before
+touching public DNS, lower the DNS record's TTL ahead of maintenance if the
+provider allows it, then point the record to the destination and verify both DNS
+resolution and live requests. Keep the old Railway app stopped during DNS
+propagation so writes can't split across two databases. With Cloudflare Tunnel,
+configure both tunnel ingress and the Stack's app routing - a DNS record alone
+doesn't prove traffic reaches the right app.
 
-Before destination writes begin, rollback can restart the frozen source and restore its cron setting.
-Reverse any traffic switch and verify source account access before ending maintenance.
-After destination writes begin, rollback requires reconciling destination database rows, file bytes, jobs, and schedule receipts.
-Pointing DNS back alone can lose customer changes or repeat work.
-During Railway's deletion grace period, cancelling deletion can recover the source project.
-Destination writes still need reconciliation before traffic returns to the source.
-After permanent deletion, rollback requires rebuilding the source or another destination from the retained export.
-The retained export excludes every write made after its snapshot.
+Before the destination takes any writes, rolling back means restarting the
+frozen Railway services, re-enabling cron, reversing DNS, and verifying source
+logins before ending maintenance. Once the destination accepts writes, rolling
+back requires reconciling destination rows, uploaded files, jobs, and schedule
+receipts first - flipping DNS back alone can drop customer changes or duplicate
+work. During Railway's deletion grace period, cancelling deletion recovers the
+source project (still needing reconciliation before returning traffic). After
+permanent deletion, rebuilding requires the retained export, which stops at the
+snapshot boundary.
 
 ## 8. Stop and delete the source
 
-Use the approved cleanup scope to identify the exact source project and environment.
-Confirm all destination runtime database and storage addresses are independent of Railway.
-Record the destination checks and the protected final export location before deletion.
-Stop the remaining source database deployment, then delete the approved Railway project.
-The project deletion covers its services, database volume, native bucket, and provider hostname.
-Railway presents a 48-hour deletion grace period. Record whether deletion is pending or permanent.
-A deleted project can disappear from the active list while remaining in the deleted-project list.
-Keep the native grace period unless the approved cleanup requires immediate permanent deletion.
-Never delete unrelated projects, the Railway account, or billing settings.
+Check your approved cleanup scope to make sure you have the exact Railway
+project and environment, confirm every destination database and storage address
+is off Railway, and record both the passing checks and the final export path.
+Stop the remaining Railway database deployment, then delete the approved project
+(which covers its services, database volume, native bucket, and provider
+hostname). Railway keeps a 48-hour deletion grace period - note whether deletion
+is pending or permanent, leave the grace period intact unless immediate removal
+was approved, and never touch unrelated projects, the Railway account, or
+billing settings.
 
-Re-read the active and deleted project lists through an account-level credential or the authenticated dashboard.
-Report zero active projects separately from permanent removal.
-A rejected project-scoped token alone does not prove deletion because the token can also expire or lose access.
-Check that the destination still serves existing users and files after deletion.
-Record what was deleted, the observed result, remaining retained exports, measured downtime, and rollback limits.
+Verify active and deleted project lists using an account-level credential or the
+authenticated dashboard, reporting zero active projects separately from
+permanent deletion (a failing project-scoped token isn't proof of deletion since
+tokens can also expire or be revoked). Confirm the destination still serves
+users and files afterward, then record what was deleted, the observed result,
+where retained exports live, measured downtime, and rollback limits.
 
 ## Fill a laptop or staging with test data
 
-The command fills a developer's laptop database or staging with invented test data.
-After the guide's local database and bucket setup, run migrations and start the app.
-Set `APP_URL` to that app and supply `FIXTURE_PASSWORD`, then run from `app/`:
+Use this command to populate a laptop database or staging environment with
+synthetic test data. After setting up your local database and bucket, run
+migrations, start the app, export `APP_URL` and `FIXTURE_PASSWORD`, and run from
+`app/`:
 
 ```sh
 APP_ENV=development npm run seed-test-data
 ```
 
-For staging, use `APP_ENV=staging` with its own database and bucket.
-`npm run seed-test-data -- --accounts 200000` makes enough rows to show slow queries.
-The count includes the two fixed accounts. Extra accounts use bulk SQL through
-`DATABASE_URL`; they get one record each and no files or report jobs.
-Reruns add missing rows, and a smaller count removes nothing.
+For staging, use `APP_ENV=staging` with its own database and bucket. Pass a
+larger count such as `npm run seed-test-data -- --accounts 200000` to generate
+enough rows to surface slow queries: the count includes the two fixed accounts,
+and extra accounts are bulk-inserted through `DATABASE_URL` with one record each
+and no files or report jobs. Reruns fill in missing rows, and passing a smaller
+count doesn't delete anything.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

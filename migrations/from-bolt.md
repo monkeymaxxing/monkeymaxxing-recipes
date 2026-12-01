@@ -13,29 +13,27 @@ vetted_method: review-only
 
 # Move from Bolt to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-This guide helps you move an app from Bolt to the Monkeymaxxing Stack.
-Start by identifying your app's services, then follow the Supabase and Netlify migration guides below.
-No Bolt-hosted migration or Stack deployment was proved for this guide.
-Documentation checked on 2026-11-04.
+This guide walks through moving an app built in Bolt onto the Monkeymaxxing Stack. Because Bolt
+wires together third-party backend and hosting services, you start by identifying what your app
+actually uses, then follow the Supabase and Netlify migration guides below. No Bolt-hosted
+migration or Stack deployment was run end to end for this guide; the external documentation links
+were checked on 2026-11-04.
 
-- Direct code editing and terminal use in Bolt need a Chromium browser, such as Chrome or Vivaldi.
-  Safari shows read-only code. See [supported browsers](https://support.bolt.new/reference/supported-technologies).
-- GitHub linking needs the GitHub primary email to match the Bolt account email.
-  This condition was observed during account setup, not independently reproduced in the migration check.
-  Downloading code avoids GitHub linking.
-- A code download does not contain live database records, user credentials, or uploaded file bytes.
-  Export those separately before changing services.
+- Direct code editing and terminal access in Bolt require a Chromium browser such as Chrome or
+  Vivaldi; Safari only shows read-only code. See [supported browsers](https://support.bolt.new/reference/supported-technologies).
+- Linking a GitHub account requires your GitHub primary email to match your Bolt account email
+  (observed during account setup, not independently reproduced during this migration check).
+  Downloading a code archive avoids GitHub linking altogether.
+- A code download doesn't include live database records, user credentials, or uploaded file bytes.
+  Export those separately before switching services.
 
 ## Find the parts your app uses
 
-Bolt builds ordinary JavaScript apps, such as Vite/React or Next.js apps.
-React builds the interface, Vite builds browser files, and Next.js can also run server code.
-The backend stores records, signs users in, and keeps uploaded files.
+Bolt generates ordinary JavaScript apps, typically Vite/React or Next.js. React renders the UI,
+Vite bundles browser files, and Next.js can also run server-side code. Separately, the backend
+stores database records, handles user sign-in, and keeps uploaded files.
 
 Ask your coding agent to record the following from your actual project:
 
@@ -46,37 +44,41 @@ Ask your coding agent to record the following from your actual project:
 | Hosting | Check Publish settings, the live domain, and any connected Netlify site. |
 | Functions and jobs | List server functions, queue tables, schedules, integrations, and secret names. Keep secret values private. |
 
-An app can use your own Supabase project or Bolt's built-in Supabase-backed database, authentication, storage, and functions.
-See [Supabase's Bolt Cloud description](https://supabase.com/blog/bolt-cloud-launch).
-Hosting can be [Bolt hosting or Netlify](https://support.bolt.new/integrations/netlify).
-Netlify hosting alone does not mean Netlify stores your users or files.
+A Bolt app may use your own Supabase project or Bolt's built-in Supabase-backed database,
+authentication, storage, and functions (see [Supabase's Bolt Cloud description](https://supabase.com/blog/bolt-cloud-launch)).
+Hosting can be [Bolt hosting or Netlify](https://support.bolt.new/integrations/netlify). Using
+Netlify for hosting doesn't mean Netlify stores your users or uploaded files.
 
 ## Get the code out
 
-In your Bolt project, click the project title, then **Download**.
-Unzip the archive and keep the source, lockfiles, migrations, and function files together.
-See [Bolt's download instructions](https://support.bolt.new/managing-projects/projects-files).
-Alternatively, clone the repository from the project's [GitHub connection](https://support.bolt.new/integrations/git).
-Record the revision or archive checksum before editing.
+In your Bolt project, click the project title and choose **Download**, then unzip the archive and
+keep the source, lockfiles, migrations, and function files together (see [Bolt's download instructions](https://support.bolt.new/managing-projects/projects-files)).
+You can also clone the repository through the project's [GitHub connection](https://support.bolt.new/integrations/git).
+Record the commit revision or archive checksum before you start editing.
 
-For Bolt Database, first establish authorized backend access.
-Default backends belong to Bolt's organization and do not automatically appear in your personal Supabase dashboard.
-See [Supabase's ownership explanation](https://supabase.com/kb/troubleshooting/supabase-project-provisioned-via-bolt-not-visible-in-dashboard).
-Bolt documents **Database → Advanced → Claim** into Supabase, requiring Bolt Pro or Teams and a destination Supabase organization owner.
-Confirm the current flow and price before a paid change.
-**Connect** replaces the database connection and can lose access to existing data.
-See [Claim versus Connect](https://support.bolt.new/integrations/supabase#claim-your-bolt-database-in-supabase).
+If your app uses Bolt Database, get authorized access to the backend before touching anything else.
+Default Bolt backends belong to Bolt's organization and don't automatically show up in your
+personal Supabase dashboard (see [Supabase's ownership explanation](https://supabase.com/kb/troubleshooting/supabase-project-provisioned-via-bolt-not-visible-in-dashboard)).
+Bolt documents **Database → Advanced → Claim** to transfer a database into your Supabase account,
+which requires Bolt Pro or Teams and a destination Supabase organization owner - confirm the
+current flow and pricing before making a paid change. Do not use **Connect** by mistake: it
+replaces the database connection and can cut off access to your existing data. See
+[Claim versus Connect](https://support.bolt.new/integrations/supabase#claim-your-bolt-database-in-supabase).
 
 ## Follow the guide for each service
 
-- For Supabase or a successfully claimed Bolt backend, use [From Supabase](from-supabase.md).
-  Inventory users, permissions, files, functions, and jobs before adapting the example to your schema.
-  Claiming alone does not prove password or file export.
-- For Netlify hosting and any Netlify services actually used, use [From Netlify](from-netlify.md).
-  Keep the Supabase export route when Supabase owns the backend.
-- For Bolt hosting, use your app's framework deployment steps after replacing the managed backend calls.
-  A static browser app needs a serving process that meets the [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract).
+- For Supabase or a claimed Bolt backend, follow [From Supabase](from-supabase.md). Inventory
+  users, permissions, files, functions, and jobs before adapting the example to your schema;
+  claiming the project doesn't by itself prove password or file export.
+- For Netlify hosting and any Netlify services your app uses, follow [From Netlify](from-netlify.md),
+  keeping the Supabase export path when Supabase owns the backend.
+- For Bolt hosting, follow your framework's deployment guide after replacing the managed backend
+  calls. A static browser app still needs a serving process that meets the
+  [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract).
 
-Keep the source running until the selected guide's data checks and rollback preparation pass.
-Enable pending jobs at only one location during cutover.
-The [example README](from-bolt/README.md) records this guide's scope and proof limits.
+Keep the original Bolt deployment running until the destination's data checks and rollback plan
+pass, and make sure pending jobs run in only one location during cutover. The
+[example README](from-bolt/README.md) records this guide's scope and proof limits.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

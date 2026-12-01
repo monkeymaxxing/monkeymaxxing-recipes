@@ -9,33 +9,11 @@ author: monkeymaxxing
 
 # Move from Azure App Service to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
+This guide moves an app running on Azure App Service - along with its companion Azure services - onto the Monkeymaxxing Stack or Monkeymaxxing Solo. App Service runs your code or container on Azure-managed servers sized by an **App Service plan**. Most of the migration work lands in four areas: turning the platform's build into a container image, moving the Flexible Server database, rewriting Blob Storage calls for R2, and replacing WebJobs and Service Bus with a job queue in Postgres.
 
-This guide moves an app that runs on Azure App Service, with the Azure
-services that usually come with it, to the Monkeymaxxing Stack or to
-Monkeymaxxing Solo. App Service runs your code, or your container, on
-servers that Azure manages, in an **App Service plan** that sets their size
-and count. Most of the work is in four places: turning the platform's build
-into a container image, moving the Flexible Server database, rewriting the
-Blob Storage code for R2, and replacing WebJobs and Service Bus with a job
-queue in Postgres.
+Unlike the [Amazon ECS](from-ecs.md) and [Fly.io](from-fly.md) guides, this guide has **no example app and no recorded test run**. It is written from Microsoft's documentation, the [shared container procedure](from-any-container-platform.md), and the Stack's [Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md) procedure, which covers Azure explicitly. Rehearse every step on copies before moving production.
 
-This guide has **no example app and no recorded test run**, unlike the
-[Amazon ECS](from-ecs.md) or [Fly.io](from-fly.md) guides. It is written
-from Microsoft's documentation, the
-[shared container procedure](from-any-container-platform.md), and the
-Stack's
-[Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md)
-procedure, which names Azure. Rehearse every step on copies before the real
-move.
-
-**Windows apps.** An app on a Windows App Service plan that uses the .NET
-Framework (4.x, not .NET 5 or newer) cannot run in a Linux container as it
-is. Port it to current .NET on Linux first, and prove it on a Linux App
-Service plan. That port is outside this guide. An ASP.NET Core app on a
-Windows plan usually runs on Linux unchanged; check for Windows-only
-libraries and file paths.
+**Windows apps.** An app on a Windows App Service plan using .NET Framework 4.x (rather than .NET 5 or newer) can't run in a Linux container as-is. Port it to current .NET on Linux and verify it on a Linux App Service plan first; that port is outside this guide. An ASP.NET Core app on a Windows plan usually runs on Linux unchanged, though you should check for Windows-only libraries and file paths.
 
 ## What moves directly and what needs adapting
 
@@ -95,12 +73,7 @@ libraries and file paths.
 
 ## What it costs, before and after
 
-Microsoft bills each part separately, by the hour. Azure's pricing pages
-did not show prices to our reader while this guide was written, so the
-figures below are approximate US list prices. Check every number in the
-[Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/)
-for your own region and sizes, and read your own bill: Cost Management
-shows what you really run.
+Microsoft bills each service separately by the hour. Because Azure's public pricing pages didn't display live rates when this guide was written, the figures below are approximate US list prices. Verify every number in the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) for your region and sizes, and check Cost Management on your own bill to see what you actually run.
 
 A typical small production app on Azure:
 
@@ -303,7 +276,7 @@ schedules paused.
   the output: the values would land in the agent's log.
 - **Slots and staging.** A setting marked as a slot setting sticks to its
   own slot during a swap, so the production app's slot settings hold
-  production's values — keep them in `env:` or `secrets_from_vault` on both
+  production's values - keep them in `env:` or `secrets_from_vault` on both
   the Stack and Solo. If the app also has a staging slot, read its setting
   names with `--slot <staging-slot>`, put its overrides in the app's
   `staging_env:` on the Stack when the team has `staging01`, and omit only
@@ -504,7 +477,7 @@ creates a temporary R2 API token in the Cloudflare dashboard, with
 **Object Read & Write** on the destination bucket only, and types it at
 hidden prompts on the VM. Install a pinned `rclone` release of v1.61 or
 newer on the VM (such as the release in `stack_software.rclone` in
-`mmx_project_settings.yml`, checked by its SHA-256) — Debian 13's `rclone`
+`mmx_project_settings.yml`, checked by its SHA-256) - Debian 13's `rclone`
 package is 1.60.1, which predates Azure Blob `env_auth`.
 
 ```sh
@@ -628,3 +601,6 @@ and list each kind again to prove it is gone:
    registrar or turn off its auto-renewal.
 10. Check the next month's invoice in **Cost Management**: it shows $0 for
     these services, or only the Azure services you chose to keep.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

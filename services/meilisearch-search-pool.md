@@ -9,21 +9,18 @@ author: monkeymaxxing
 
 # Add a Meilisearch search server
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one new server, `search001`, that runs
-[Meilisearch](https://www.meilisearch.com/), a search engine for
-search-as-you-type. Your app copies the rows it wants to search, such as
-products or articles, from Postgres into Meilisearch, and asks Meilisearch
-when a person searches. Postgres keeps every row. Meilisearch keeps only a
-search index that the app can build again from Postgres at any time.
+This recipe adds a private server, `search001`, running
+[Meilisearch](https://www.meilisearch.com/) for fast search-as-you-type. Your
+app copies searchable rows (such as products or articles) from Postgres into
+Meilisearch and queries Meilisearch when a user searches. Postgres stays the
+source of truth for every row, while Meilisearch holds only a rebuildable
+search index.
 
 ## When to use this (and when you don't need it)
 
-**Most small and medium apps do not need this recipe.** Postgres, which
-the Stack already runs, has two good kinds of search built in, with no
-extra server:
+**Most small and medium apps don't need this recipe.** Postgres, which the
+Stack already runs, ships with two capable search options built in - no extra
+server required:
 
 - **Full-text search** finds rows by their words. Add a `tsvector`
   column (a list of the row's words in a form Postgres can search), give it
@@ -45,31 +42,27 @@ extra server:
   letters, so a search for `scraf` still finds `scarf`. A GIN index with
   `gin_trgm_ops` makes `name % 'scraf'` and `name ilike '%scar%'` fast.
 
-Both run inside the database that already has your rows, so the results
-are never out of date, and there is nothing new to monitor or pay for.
+Both run inside the database that already holds your rows, so results stay up
+to date with nothing extra to monitor or pay for.
 
-Add Meilisearch only when you have a **measurement or a product need**
-that Postgres does not meet. For example:
+Add Meilisearch only when you have a **measurement or product need** Postgres
+doesn't meet - for example:
 
-- Search must update with every key press, forgive typos across many
-  words, and rank well, across a large catalog (hundreds of thousands of
-  rows or more), and Postgres's answers are too slow or rank poorly even
-  with the indexes above.
-- The search page shows **facets**: counts beside each filter, such as
-  "Color: red (124), blue (87)", which update with every search. Postgres
-  can count these, but each count is another query on the database
-  servers, and the database servers' CPU is the part that is full.
-- The team wants to tune ranking, synonyms, and stop words without
-  writing SQL.
+- Search must update on every keystroke, forgive typos across multiple words,
+  and rank well across a large catalog (hundreds of thousands of rows or more),
+  and Postgres is still too slow or ranks poorly even with the indexes above.
+- Your search page displays **facets** - counts beside each filter, like
+  "Color: red (124), blue (87)" - that update on every query, and those extra
+  count queries are saturating your database servers' CPU.
+- Your team wants to tune ranking, synonyms, and stop words without writing
+  SQL.
 
-**Postgres stays the source of truth.** Never keep data only in
-Meilisearch. Every document in Meilisearch is a copy of rows in Postgres,
-and the app can write all of them again from Postgres. If the app stores
-something only in Meilisearch, such as a review that exists nowhere else,
-then losing `search001` loses it for good. Keep that data in Postgres. A
-Meilisearch that holds the only copy of data is a different design: it
-needs locked backups and a restore drill, and this recipe does not provide
-them.
+**Postgres stays the source of truth.** Never store data only in Meilisearch.
+Every document in Meilisearch is a copy of rows in Postgres that your app can
+rebuild at any time. If you store something exclusively in Meilisearch (such as
+a review that exists nowhere else), losing `search001` loses it permanently. A
+Meilisearch server holding primary data is a different architecture that
+requires locked backups and restore drills, which this recipe doesn't provide.
 
 ## What it adds and what it costs
 
@@ -108,45 +101,45 @@ with the price, before it creates the server.
   under `custom.meilisearch_search.release`, then a rebuild of the index
   (step 4 explains why).
 - **Reboots wait for a person.** Debian security updates for the
-  operating system install by themselves. A new kernel needs a reboot.
-  Because `search001` is the only server of its pool, the Stack's automatic
-  weekly maintenance never reboots it: it reboots only the servers of a
-  pool of two or more. MMWatchdog's `no_reboot_waits` check warns after 30
-  days that a reboot waits on `search001`. Then the coding agent runs
+  operating system install automatically, and a new kernel requires a reboot.
+  Because `search001` is the only server in its pool, the Stack's automatic
+  weekly maintenance never reboots it (it only auto-reboots pools of two or
+  more). After 30 days, MMWatchdog's `no_reboot_waits` check warns that a
+  reboot is pending on `search001`. Your coding agent then runs
   `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`
   inside the maintenance window (`maintenance_window` in
   `mmx_project_settings.yml`, Wednesday 03:00 UTC for 120 minutes by
-  default). Outside the window, the run skips `search001` and says when
-  the window opens. To reboot it outside the window, add
+  default). Outside that window, the run skips `search001` and reports when
+  the window opens. To reboot outside the window, pass
   `--var reboot_the_only_server_of_a_pool_outside_the_maintenance_window=true`
-  to the same command. The index is on disk, so it survives a reboot.
-  Search is down for a minute or two while the server restarts.
-- The first `every_server` run after you add the new env settings and the
-  key restarts the app containers on each app server (and jobs server), one
-  server at a time, as any change to an app's settings does.
-- **One server, one index.** With a second server (`search002`), each
-  server would hold its own index, and the app would have to write to both
-  and choose one to ask. This recipe covers one server. A bigger pool needs
-  changes in the app, and it is a different recipe.
+  to the same command. The index stays on disk across reboots, so search is
+  only down for a minute or two while the server restarts.
+- The first `every_server` run after adding the new env settings and key
+  restarts the app containers on each app server (and jobs server) one server
+  at a time, just like any other app config change.
+- **One server, one index.** Adding a second server (`search002`) would give
+  each server its own independent index, requiring the app to write to both
+  and route queries between them. This recipe covers a single server; a
+  multi-node pool requires app-level changes and a different recipe.
 
 ## Data, security, and backups
 
-**Stateless, because Postgres keeps every row.** `search001` keeps an
-index on disk, under `/var/lib/meilisearch/index/`, but nothing in it is
-the only copy of anything. The app can delete the whole index and write it
-again from Postgres. So this recipe has no backup and no restore drill.
-The index is rebuilt in three cases:
+**Stateless, because Postgres keeps every row.** `search001` keeps its index
+on disk under `/var/lib/meilisearch/index/`, but nothing in it is the sole
+copy of any data. Because your app can wipe the index and rebuild it from
+Postgres, this recipe needs no backup and no restore drill. Rebuild the index
+in three situations:
 
 - after `search001` is replaced or rebuilt,
 - after a Meilisearch release change (the role starts the new release with
   an empty index, step 4),
-- whenever the index and Postgres disagree, as a repair.
+- whenever the index and Postgres drift out of sync, as a repair.
 
-Step 8 shows the rebuild command. Run it once after the first apply, and
-time it: that time is how long search stays empty after a replacement.
-The app should keep working while the index is empty or `search001` is
-down, for example by falling back to Postgres search, or by showing
-"Search is updating, try again in a few minutes".
+Step 8 shows the rebuild command. Run it once after the first apply and time
+it so you know how long search stays empty after a replacement. Your app
+should keep working while the index is empty or `search001` is unreachable -
+either falling back to Postgres search or showing a message like "Search is
+updating, try again in a few minutes".
 
 **Never put a value that exists only in Meilisearch into this index.** If
 the app needs that, keep it in Postgres first.
@@ -198,13 +191,12 @@ with Meilisearch's `/keys` route and never sends the master key.
 
 > [!NOTE]
 > **Why the vault key is `shop_MEILISEARCH_MASTER_KEY` and not a `custom_`
-> name.** The person's command, `set-up-outside-services secrets`, makes
-> only the keys that the apps list under `secrets_from_vault`. It refuses
-> a key that no app lists, so a key such as `custom_meilisearch_master_key`
-> would have no way into the vault without the coding agent seeing the
-> value. Listing the key under the app that uses the search server is the
-> way the Stack supports. The cost: one app owns the key. This recipe
-> covers one app.
+> name.** `set-up-outside-services secrets` generates only the keys that apps
+> declare under `secrets_from_vault` and rejects any key no app lists, so a
+> standalone key like `custom_meilisearch_master_key` would have no way into
+> the vault without the coding agent seeing the value. Declaring the key under
+> the app that uses the search server is the pattern the Stack supports. The
+> trade-off is that one app owns the key, which fits this single-app recipe.
 
 **The program.** The role downloads Meilisearch's release file from
 GitHub at the pinned version, and MMX checks its SHA-256 before it
@@ -465,12 +457,12 @@ and read that `shop_MEILISEARCH_MASTER_KEY` is listed and not `not defined`.
 
 ### 4. The role, `roles/custom_meilisearch_server/main.yml`
 
-The index lives in a folder named for the release, such as
-`/var/lib/meilisearch/index/v1.58.0`. A new release therefore starts with
-an empty index, and the role then deletes the earlier release's folder.
-Reason: Meilisearch can refuse an index that an older release wrote, and
-an index rebuilt from Postgres is always right. So after a release change,
-run the app's rebuild command (step 8).
+The index lives in a release-specific folder such as
+`/var/lib/meilisearch/index/v1.58.0`. When you bump the version, the new
+release starts with an empty index and the role removes the previous release's
+folder. Because Meilisearch can reject index files written by an older release
+while an index rebuilt from Postgres is always clean, run the app's rebuild
+command (step 8) after any release change.
 
 ```yaml
 # roles/custom_meilisearch_server/main.yml
@@ -958,9 +950,9 @@ the rebuild's time.
 
 ## Clean removal
 
-Take everything out in this order, so no app points at a search server
-that is gone. Each step is a commit, pushed and applied as the Stack's
-"Making a change" says.
+Remove everything in this order so no app tries to reach a search server that
+is already gone. Commit, push, and apply each step following the Stack's
+"Making a change" guide.
 
 1. **Stop the apps from using it.** Change the app to search with Postgres
    only, remove the sync job and the rebuild command, and deploy. Remove
@@ -1009,3 +1001,6 @@ that is gone. Each step is a commit, pushed and applied as the Stack's
    (`ssh desk01-agent 'cd systems_repository && ssh -F ssh/config root@10.20.1.1 "ufw show added; wg show wg0 allowed-ips"'`
    shows no `10.20.6.` address). MMWatchdog on the remaining servers has
    no `custom_meilisearch_search` group (`mmwatchdog status --json`).
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

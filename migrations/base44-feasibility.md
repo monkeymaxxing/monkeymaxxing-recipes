@@ -13,82 +13,38 @@ vetted_method: review-only
 
 # Check whether a Base44 app can move
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-Checked against official documentation on 2026-11-04.
-Base44 builds apps from prompts and supplies their hosted services.
-The documentation suggests an independent Stack migration is feasible as a backend replacement project, subject to the checks below.
-A code export alone leaves Base44 dependencies in place.
-This is a documentation assessment. No account changes, purchases, exports, or hosted tests were performed.
+Checked against official documentation on 2026-11-04. Base44 generates apps from prompts and hosts their backend services. Based on the docs, moving an app onto your own Stack looks feasible as a backend-replacement project, provided the checks below pass. Exporting the code alone leaves Base44 dependencies wired in. This is a documentation review only - no account changes, purchases, exports, or live tests were run.
 
 ## What a Base44 app contains
 
-The documented app export is a React interface built with Vite.
-See [project structure](https://docs.base44.com/developers/app-code/overview/project-structure).
-The interface calls Base44 through its SDK, a library for using Base44 services.
-Base44 supplies a managed NoSQL database, login and sessions, permissions, functions, integrations, and hosting.
-NoSQL stores document-shaped records rather than Postgres tables.
-The custom backend functions run TypeScript on Deno.
-See [backend features](https://docs.base44.com/developers/backend/overview/features).
+According to the [project structure docs](https://docs.base44.com/developers/app-code/overview/project-structure), the exported app is a React frontend built with Vite that talks to Base44 through its SDK. Base44 hosts a managed NoSQL database (storing document-shaped records rather than Postgres tables), login and sessions, permissions, custom TypeScript backend functions running on Deno (see [backend features](https://docs.base44.com/developers/backend/overview/features)), integrations, and hosting.
 
 ## What can leave, and on which plan
 
 | Part | Documented route and plan | Export boundary |
 | --- | --- | --- |
-| Code and data definitions | ZIP export requires **Builder or higher**, edit access, and a computer. | Includes frontend, backend function source, and table fields and permissions. Excludes records, users, secrets, and version history. |
-| Git repository | GitHub sync requires **Builder or higher**. Only the app owner can connect the repository. | Keeps app code outside Base44. Does not export the managed backend. |
-| Business records | Dashboard → Data → select table → More actions → Export produces CSV. No separate paid export gate is stated. | Clear searches and filters for a full table export. Export every table and compare counts and IDs. |
-| User profiles | The beta **List app users** API documents IDs, emails, names, roles, and timestamps. | Requires authorized editor or workspace-owner credentials. Permissions can narrow results. The checked page states no separate paid gate. |
-| Passwords and sessions | No portable credential or session export was established in the checked docs on any plan. | A profile list does not preserve passwords or existing logins. |
-| Uploaded files | Download bytes through each file's authorized app access route. No complete bulk-export route or paid export gate was established. | File links in CSV are not file bytes. Private-file coverage requires a live test. |
+| Code and data definitions | ZIP export requires **Builder or higher**, edit access, and a desktop machine. | Includes frontend code, backend function source, and table schemas and permissions. Excludes records, users, secrets, and version history. |
+| Git repository | GitHub sync requires **Builder or higher**, and only the app owner can connect the repo. | Keeps app source outside Base44, but doesn't export the managed backend. |
+| Business records | Dashboard -> Data -> select table -> More actions -> Export downloads CSV. No separate paid export gate is documented. | Clear all searches and filters to get the full table, then export every table and compare row counts and IDs. |
+| User profiles | The beta **List app users** API returns IDs, emails, names, roles, and timestamps. | Needs authorized editor or workspace-owner credentials, and permissions may filter results. No separate paid gate is documented. |
+| Passwords and sessions | No portable credential or session export is documented on any plan. | Exporting user profiles doesn't keep passwords or active logins. |
+| Uploaded files | Download bytes through each file's authorized app route. No bulk export or paid export gate is documented. | File URLs in CSV aren't the actual file bytes, so private-file export still needs a live test. |
 
-The [code-export guide](https://docs.base44.com/documentation/building-your-app/developer-tools#exporting-your-code)
-defines ZIP contents and the Builder gate.
-[GitHub instructions](https://docs.base44.com/developers/app-code/local-development/github)
-define repository access.
-The [data guide](https://docs.base44.com/Building-your-app/Managing-your-app-data#exporting-data)
-defines CSV export and filtered exports.
-The [user API reference](https://docs.base44.com/api-reference/list-app-users)
-defines profile fields, permissions, and paging.
-These routes are documented, not tested on a customer app here.
+The details above come from Base44's [code-export guide](https://docs.base44.com/documentation/building-your-app/developer-tools#exporting-your-code) (ZIP contents and the Builder gate), [GitHub instructions](https://docs.base44.com/developers/app-code/local-development/github) (repo access), [data guide](https://docs.base44.com/Building-your-app/Managing-your-app-data#exporting-data) (CSV and filtered exports), and [user API reference](https://docs.base44.com/api-reference/list-app-users) (profile fields, permissions, and paging). None of these routes have been tested on a live app here.
 
-User uploads are separate from the editor's file library.
-Private library files use temporary links.
-Base44 also says generated app logos cannot be exported.
-See [media and uploads](https://docs.base44.com/Building-your-app/Using-media).
-For a later migration, inventory every file reference and owner, then verify downloaded byte lengths and SHA-256 checksums.
-Re-create secrets from authorized private records outside the code export.
+User uploads live separately from the editor's file library, where private files use temporary links, and Base44 notes that generated app logos can't be exported (see [media and uploads](https://docs.base44.com/Building-your-app/Using-media)). For an actual migration, inventory every file reference and owner, verify downloaded byte lengths and SHA-256 checksums, and recreate secrets from your own records outside the code export.
 
 ## Required price
 
-**Builder is the minimum documented plan for ZIP, GitHub sync, and backend functions.**
-The published price is **US$50 month to month**, or **US$40/month with annual billing**.
-The annual rate means US$480 for a year, not a US$40 one-month purchase.
-Starter costs US$20 monthly and permits code edits, but does not unlock the documented export route.
-Builder includes 250 message credits and 10,000 integration credits monthly.
-See the [official price table](https://base44.com/guides/how-much-does-base44-cost)
-and [plan features](https://docs.base44.com/Account-and-billing/Billing-and-plans).
-Confirm checkout totals and renewal terms before any separately approved purchase.
-This feasibility review costs US$0 and needs no upgrade.
+**Builder is the lowest plan documented for ZIP export, GitHub sync, and backend functions**, listed at **US$50 month to month** or **US$40/month billed annually** (US$480 up front, not a US$40 single month). Starter costs US$20/month and lets you edit code, but doesn't unlock the documented export routes. Builder includes 250 message credits and 10,000 integration credits per month - check the [official price table](https://base44.com/guides/how-much-does-base44-cost) and [plan features](https://docs.base44.com/Account-and-billing/Billing-and-plans), and verify checkout totals and renewal terms before making any approved purchase. This review itself costs US$0 and requires no upgrade.
 
 ## Is a Stack guide feasible?
 
-**A Stack guide appears feasible as a rewrite if the checks below pass.**
-This conclusion is an inference from the documented export and replacement options.
-A ready migration guide is not yet proved.
-Base44 explicitly does not support self-hosting its backend.
-Hosting exported frontend code elsewhere still uses Base44 for data, login, functions, and integrations.
-See [running exported code elsewhere](https://docs.base44.com/documentation/building-your-app/developer-tools#running-it-elsewhere).
+**A Stack migration looks feasible as a backend rewrite, assuming the checks below pass.** That's an inference from Base44's export docs rather than a proved migration. Base44 doesn't support self-hosting its backend: hosting exported frontend code elsewhere still sends data, login, function, and integration calls back to Base44 (see [running exported code elsewhere](https://docs.base44.com/documentation/building-your-app/developer-tools#running-it-elsewhere)).
 
-A coding agent would replace SDK calls with an app-owned API, Postgres tables and permissions, shared sessions, and private R2 storage.
-The agent must port functions, integrations, schedules, and queued work.
-Preserve user IDs and ownership mappings.
-Propose a secure password-reset or identity-provider reconnection flow unless a tested credential export supports preserved passwords.
-Do not promise existing sessions survive the move.
+Your coding agent will need to swap out the Base44 SDK for an app-owned API, Postgres tables and permissions, shared sessions, and private R2 storage, while porting custom functions, integrations, schedules, and queued jobs. Keep user IDs and ownership mappings intact, plan for a password-reset flow or identity-provider reconnection unless a live export proves credentials can move, and don't promise that active sessions will survive cutover.
 
-Before writing a full guide, prove complete record/profile export and authorized download of every private file on a synthetic app.
-Then test returning-user login, owner isolation, byte equality, and pending/completed jobs on the replacement backend.
-Freeze source writes and schedules for the final snapshot. Enable job execution at only one location during cutover.
-Finally prove the [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract), database switching, two-server sessions, and recovery.
-Until those checks pass, label the work a proposed migration rather than a completed platform exit.
+Before treating this as a repeatable guide, test a synthetic app end to end: prove complete record and profile exports plus authorized downloads of every private file, then verify returning-user login, owner isolation, exact file bytes, and pending and completed jobs on the new backend. Freeze source writes and schedules before the final snapshot, run jobs in only one place during cutover, and prove the [Stack app contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/docs/design.md#the-app-contract), database switchover, two-server sessions, and restore recovery. Until those checks pass, treat this as a proposed migration rather than a proved exit.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

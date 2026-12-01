@@ -13,161 +13,152 @@ vetted_method: live-checkpoint
 
 # Add a Redis cache sidecar on Solo
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe runs Redis next to your app on `solo01`, in a Podman container
-that listens on `127.0.0.1:6379` only. Redis is an in-memory store. Your app
-keeps copies of data that is slow to build in it, such as rendered
-fragments, rate-limit counters, and the results of costly queries.
+This recipe runs Redis alongside your app on `solo01` inside a locked-down
+Podman container bound strictly to `127.0.0.1:6379`. Redis is an in-memory
+store where your app can cache data that is slow to compute - rendered page
+fragments, rate-limit counters, or expensive query results.
 
 ## When to use this (and when you don't need it)
 
-**Most small apps do not need this recipe.** Solo already gives you two
-caches:
+**Most small apps don't need this recipe.** Solo already gives you two caches
+out of the box:
 
-- **Cloudflare's cache** serves public pages and files from Cloudflare's
-  servers, before a request reaches `solo01` at all.
-- **Postgres** is fast for most reads. Its shared buffers and the operating
-  system's file cache keep the rows your app reads most often in memory. A
-  plain index or a better query often removes the need for a cache.
+- **Cloudflare's cache** serves public pages and static files from Cloudflare's
+  edge before a request ever reaches `solo01`.
+- **Postgres** handles most reads fast on its own: shared buffers and the Linux
+  page cache keep frequently read rows in RAM, and a missing index or a cleaner
+  query often beats adding a separate cache.
 
-Add Redis only when you have a **measurement** that says a separate cache
-would help. For example:
+Add Redis only when a **measurement** shows a separate cache will actually
+help. For example:
 
-- The same costly query or page fragment runs thousands of times a minute,
-  and Postgres is the part of `solo01` that is busy.
-- The app keeps short-lived counters or locks (rate limits, "send this email
-  once") that would otherwise write to Postgres on every request.
-- The framework's cache, rate limiter, or Action Cable has a Redis option
-  that works better than its Postgres option.
+- The same expensive query or page fragment runs thousands of times a minute
+  and Postgres is the bottleneck on `solo01`.
+- Your app tracks short-lived counters or locks (rate limits, "send this email
+  once") that would otherwise hit Postgres with a write on every request.
+- Your framework's cache, rate limiter, or Action Cable has a Redis adapter
+  that fits better than its Postgres backend.
 
-**Use Redis for data you can rebuild, never for data you cannot.** This
-recipe builds a *cache*: it keeps nothing on disk, and it throws away the
-least recently used keys when it is full. A restart of the container, a
-reboot, or a Redis update empties it. If your app keeps something only in
-Redis that it cannot rebuild from Postgres, such as orders, payments, a job
-queue, or the only copy of a login session, that data is gone after the
-next restart. Keep that data in Postgres. A Redis that must keep data needs
-locked backups and a restore drill, and this recipe does not provide them.
+**Store only data you can rebuild, never data you can't lose.** This recipe
+configures Redis as a pure *cache*: nothing is written to disk, and the least
+recently used keys are evicted whenever memory fills up. Any container restart,
+server reboot, or Redis upgrade wipes it clean. If your app stores orders,
+payments, a job queue, or the sole copy of login sessions in Redis without a
+copy in Postgres, the next restart will erase them. Keep durable state in
+Postgres - a stateful Redis needs locked backups and restore drills that this
+recipe doesn't include.
 
-For a Redis on its own server, shared by several app servers, use the
-Stack and its [Add a Redis cache](redis-cache-pool.md) recipe.
+For a dedicated Redis server shared across multiple app servers, use the Stack
+with the [Add a Redis cache](redis-cache-pool.md) recipe instead.
 
 ## What it adds and what it costs
 
 | Part | What it is |
 | --- | --- |
-| A container | `custom-redis.container`, a Podman Quadlet file, which systemd runs as `custom-redis.service` on `solo01` |
-| Software | The official Redis image, `docker.io/library/redis:7.4-alpine`, pinned by its SHA-256 digest, and the `podman` package, which Solo installs anyway |
-| One vault secret | `shop_REDIS_PASSWORD` (named for your app: `<app>_REDIS_PASSWORD`), a random 64-character password that nobody sees |
-| A role | `roles/custom_solo_redis/main.yml` and one file, `roles/custom_solo_redis/files/start_redis` |
+| A container | `custom-redis.container`, a Podman Quadlet file that systemd runs as `custom-redis.service` on `solo01` |
+| Software | The official Redis image, `docker.io/library/redis:7.4-alpine`, pinned by its SHA-256 digest, plus the `podman` package that Solo already installs |
+| One vault secret | `shop_REDIS_PASSWORD` (named `<app>_REDIS_PASSWORD` for your app), a random 64-character password generated inside MMX |
+| A role | `roles/custom_solo_redis/main.yml` and one script, `roles/custom_solo_redis/files/start_redis` |
 | A fleet stage | `custom_solo_redis` in `playbooks/solo_server.yml`, inside the `# --- Custom extensions ---` lines |
-| Two edits outside the extension block | The app's `env:` and `secrets_from_vault:` in `mmx_project_settings.yml`, and one line in the `app_secrets:` of the `apps_and_tunnel` stage in `playbooks/solo_server.yml`. Step 3 explains why. |
+| Two edits outside the extension block | The app's `env:` and `secrets_from_vault:` in `mmx_project_settings.yml`, and one line in `app_secrets:` under the `apps_and_tunnel` stage in `playbooks/solo_server.yml` (step 3 explains why) |
 | One setting | `custom.solo_redis` in `mmx_project_settings.yml` |
 | An MMWatchdog check file | `mmwatchdog_checks/custom_solo_redis.yml`, with the check group `custom_solo_redis` |
 | Records | `custom_recipes/solo-redis-sidecar.md` and an entry under `custom_extensions:` in `monkeymaxxing_solo_checklist.yml` |
 
-**Cost:** $0 a month in new servers. Redis uses up to
-`max_memory_megabytes` of `solo01`'s memory (256 MB by default) plus a few
-megabytes for itself. Solo's own memory check warns at 75% of the server's
-memory, so keep the setting well below what the app and Postgres leave free.
-Look with `free -m` before you raise it.
+**Cost:** $0/month in new servers. Redis uses up to `max_memory_megabytes` of
+`solo01`'s RAM (256 MB by default) plus a few megabytes of overhead. Because
+Solo's memory check warns at 75% RAM usage, keep `max_memory_megabytes` well
+below what your app and Postgres leave free - check `free -m` before raising
+it.
 
 **Ongoing work:**
 
-- **Updates are yours.** The image is pinned, so a Redis security fix does
-  not arrive by itself. Watch the Redis 7.4 release notes. To update, put the
-  new tag and its digest in `custom.solo_redis.image` and run `solo_server`.
-  The run pulls the new image and restarts Redis, which empties the cache.
-- **The first run after the change restarts the app's containers**, as any
-  change to an app's settings does, because the app gets three new settings.
-  On Solo that is a short break of a few seconds.
-- MMWatchdog's `redis` check reports only that Redis answers. It does not
-  report evictions or the hit rate. Read those yourself with
+- **Updates are yours.** Because the image is pinned by digest, Redis security
+  updates don't install automatically. Watch the Redis 7.4 release notes; to
+  upgrade, put the new tag and digest in `custom.solo_redis.image` and run
+  `solo_server`. That pulls the new image and restarts Redis, which empties the
+  cache.
+- **First apply restarts your app containers.** Adding three new environment
+  settings to your app triggers a brief restart (a few seconds on Solo), just
+  like any other app settings change.
+- **Hit rate and evictions.** MMWatchdog's `redis` check verifies only that
+  Redis answers `PING`. To inspect `evicted_keys`, `keyspace_hits`, and
+  `keyspace_misses`, run
   `podman exec custom-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO stats'`
-  (`evicted_keys`, `keyspace_hits`, `keyspace_misses`), or from the app's
-  own metrics. `REDISCLI_AUTH` keeps the password off `redis-cli`'s command
-  line.
+  (using `REDISCLI_AUTH` keeps the password off `redis-cli`'s command line), or
+  read your app's own metrics.
 
 ## Data, security, and backups
 
-**Stateless.** Redis keeps no data that matters, so this recipe has no
-backup and no restore drill. The start script writes these settings, so a
-restart loses only cached copies:
+**Stateless.** Redis keeps no durable data, so this recipe adds no backup and
+no restore drill. The start script enforces cache-only settings so a restart
+only drops cached copies:
 
-- `save ""` turns off snapshots to disk.
-- `appendonly no` turns off the append-only log.
-- `maxmemory` is `custom.solo_redis.max_memory_megabytes`, and
-  `maxmemory-policy allkeys-lru` throws away the least recently used keys
-  when the memory is full, so Redis never refuses a write for lack of room.
+- `save ""` disables RDB snapshots to disk.
+- `appendonly no` disables the append-only log.
+- `maxmemory` caps memory at `custom.solo_redis.max_memory_megabytes`, and
+  `maxmemory-policy allkeys-lru` evicts the least recently used keys when full
+  so writes never fail for lack of room.
 
-Solo's backups of Postgres stay as they are. **Never put a session, a job,
-an order, or any value that you cannot rebuild in this cache.**
+Solo's Postgres backups remain untouched. **Never put sessions, jobs, orders,
+or anything you can't rebuild in this cache.**
 
-**No open port.** The container uses the server's own network
-(`Network=host`), and Redis binds `127.0.0.1` only, so only programs on
-`solo01` reach it. The app's containers use the same network, so they reach
-it at `127.0.0.1:6379`. The recipe adds no firewall rule and no WireGuard
-connection. It never listens on `0.0.0.0`, on the WireGuard address, or on
-the public address.
+**No open ports.** The container shares the host network (`Network=host`) and
+binds to `127.0.0.1` only, so only local processes on `solo01` can reach it
+(your app containers share the host network and connect to `127.0.0.1:6379`).
+This recipe adds no firewall rule and no WireGuard peer, and Redis never
+listens on `0.0.0.0`, WireGuard, or the public interface.
 
-**A locked-down container.** It has the same limits as the app's own
-containers:
+**Locked-down container.** It uses the same hardening as your app containers:
 
-- `ReadOnly=true` and `ReadOnlyTmpfs=true`: the image's files cannot change,
-  and `/tmp`, `/run`, and Redis's working directory are empty memory-backed
-  folders.
-- `UserNS=auto`: root inside the container is not root on the server.
-  `User=redis` runs Redis as the image's own unprivileged account as well.
-- `DropCapability=all` and `NoNewPrivileges=true`: no Linux capability and no
-  way to gain one.
-- `--security-opt=apparmor=solo-app-containers`: Solo's own AppArmor profile
-  for app containers.
+- `ReadOnly=true` and `ReadOnlyTmpfs=true`: the container filesystem is
+  read-only, and `/tmp`, `/run`, and Redis's working directory live in memory.
+- `UserNS=auto` and `User=redis`: root inside the container isn't root on the
+  host, and Redis runs as its own unprivileged user.
+- `DropCapability=all` and `NoNewPrivileges=true`: drops all Linux capabilities
+  and blocks privilege escalation.
+- `--security-opt=apparmor=solo-app-containers`: applies Solo's AppArmor
+  profile for app containers.
 
-**Password.** Redis needs a password (`requirepass`), so that another
-program on `solo01` cannot read the cache without it. It is one vault key,
-`shop_REDIS_PASSWORD`, which the coding agent makes at random with
-`set-up-solo-services secrets generate`, so nobody sees it. It never reaches
-Git, the Redis command line, or a file inside the container:
+**Password.** Redis requires a password (`requirepass`) so other processes on
+`solo01` can't read the cache without it. The coding agent generates a random
+vault key (`shop_REDIS_PASSWORD`) via `set-up-solo-services secrets generate`
+without ever seeing the value, and the password never appears in Git, on the
+Redis command line, or in any file inside the container:
 
-- `/etc/custom_redis/redis.env` (mode `0600`, owner `root`): Podman passes
-  it to the container as environment variables. The start script writes the
-  Redis settings, password included, to Redis's standard input
-  (`redis-server -`), so `ps` never shows the password and no settings file
-  holds it inside the container.
-- `/etc/mmwatchdog/secrets/custom-redis-password` (mode `0600`, owner
-  `root`): MMWatchdog's built-in `redis` check reads it as
-  `login_password_file`.
-- The app's own secrets file, `/etc/shop/shop.env`, as `REDIS_PASSWORD`,
-  which Solo already writes for every name in `secrets_from_vault`.
+- `/etc/custom_redis/redis.env` (mode `0600`, owner `root`): passed into the
+  container by Podman as environment variables. The start script feeds the
+  config - including the password - to `redis-server -` on standard input, so
+  `ps` never exposes it and no config file stores it inside the container.
+- `/etc/mmwatchdog/secrets/custom-redis-password` (mode `0600`, owner `root`):
+  read by MMWatchdog's built-in `redis` check via `login_password_file`.
+- `/etc/shop/shop.env`: Solo writes it as `REDIS_PASSWORD` for your app, just
+  like every other `secrets_from_vault` entry.
 
 > [!NOTE]
-> **Why the vault key is `shop_REDIS_PASSWORD` and not a `custom_` name.**
-> The app needs the same password. Solo gives an app a secret only through
-> its `secrets_from_vault`, whose vault key is `<app>_<VARIABLE>`. One key
-> for both Redis and the app means one password to rotate, never two copies
-> that can drift apart. The cost: one app owns the password. A second app
-> that uses the same Redis reads the first app's key in its own
-> `app_secrets` line.
+> **Why the vault key is `shop_REDIS_PASSWORD` instead of a `custom_` name.**
+> Both Redis and your app need the same password, and Solo only passes secrets
+> to an app through `secrets_from_vault` using the `<app>_<VARIABLE>` naming
+> pattern. Sharing one key means rotating a single secret instead of keeping
+> two copies in sync. If a second app shares the same Redis, it reads the first
+> app's key in its own `app_secrets` line.
 
-**MMWatchdog.** One new file, `mmwatchdog_checks/custom_solo_redis.yml`,
-with the check group `custom_solo_redis`. The name uses underscores only, so
-it matches `^[a-z0-9_]+$`:
+**MMWatchdog.** Adds `mmwatchdog_checks/custom_solo_redis.yml` with the check
+group `custom_solo_redis` (underscores only, matching `^[a-z0-9_]+$`):
 
-- `solo_redis_container_runs`: `custom-redis.service` is active.
-- `solo_redis_answers_ping`: Redis answers `PING` after logging in with the
-  password.
+- `solo_redis_container_runs`: verifies `custom-redis.service` is active.
+- `solo_redis_answers_ping`: authenticates and confirms Redis answers `PING`.
 
-Both send a `warn` alert. A cache outage slows the site down, but the app
-reads from Postgres meanwhile. Change `alert_severity` to `sos` to be woken.
+Both checks alert at `warn` severity - a cache outage slows the site down while
+the app falls back to Postgres. Change `alert_severity` to `sos` if you want to
+be woken up.
 
 ## Apply steps
 
 > [!WARNING]
 > **This recipe adds a vault key** (`shop_REDIS_PASSWORD`). The coding agent
-> tells the person so, and waits for yes, before it starts. It touches no
-> `sudoers`, no `ssh/`, and no firewall rule.
+> must tell the operator and wait for approval before starting. This recipe touches no
+> `sudoers`, `ssh/`, or firewall rules.
 
 **The coding agent adapts these values:** the app's name (`shop` below),
 `max_memory_megabytes`, and `listen_port` when something else on `solo01`
@@ -615,3 +606,6 @@ gone and no alert fires while it goes.
    `AGENTS.md`. The vault key `shop_REDIS_PASSWORD` stays in the vault, unused,
    which does no harm. Run `mmx validate solo_server`, commit, and push. The
    system is then the same as before.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

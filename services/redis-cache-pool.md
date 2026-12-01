@@ -13,13 +13,10 @@ vetted_method: review-only
 
 # Add a Redis cache
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one new server, `cache001`, that runs Redis as a cache for
-your apps. Redis is an in-memory store. Your apps keep copies of data that
-is slow to build in it, such as rendered fragments, rate-limit counters, and
-the results of costly queries.
+This recipe adds one new server, `cache001`, running Redis as an in-memory
+cache for your apps. Use Redis for copies of data that are expensive to compute
+from scratch, such as rendered fragments, rate-limit counters, and costly
+query results.
 
 ## When to use this (and when you don't need it)
 
@@ -75,22 +72,21 @@ the price, before it creates the server.
 
 **Ongoing work:**
 
-- Debian security updates install by themselves. A new kernel needs a reboot.
-  Because `cache001` is the only server of its pool, the Stack's automatic
-  weekly maintenance never reboots it: the maintenance reboots only the
-  servers of a pool of two or more. MMWatchdog's `no_reboot_waits` check
-  warns after 30 days that a reboot waits on `cache001`. Then the coding
-  agent runs
+- Debian security updates install automatically, and kernel updates require a
+  reboot. Because `cache001` is the only server in its pool, the Stack's
+  automatic weekly maintenance won't reboot it (weekly maintenance only
+  reboots pools with two or more servers). After 30 days, MMWatchdog's
+  `no_reboot_waits` check warns that `cache001` is waiting for a reboot. Your
+  coding agent then runs
   `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`
   inside the maintenance window (`maintenance_window` in
   `mmx_project_settings.yml`, Wednesday 03:00 UTC for 120 minutes by default).
-  A reboot empties the cache, so for a few minutes the apps read from
-  Postgres again. To reboot `cache001` outside the window, add
+  A reboot empties the cache, so for a few minutes your apps read from
+  Postgres again. To reboot `cache001` outside the window, pass
   `--var reboot_the_only_server_of_a_pool_outside_the_maintenance_window=true`
   to the same command.
-- A Debian security update to `redis-server` restarts Redis, and a restart
-  empties the cache, the same as a reboot does. Expect a short rise in
-  Postgres reads when it happens.
+- A Debian security update to `redis-server` restarts Redis and empties the
+  cache just like a reboot does, so expect a short rise in Postgres reads.
 - The first `every_server` run after you add the new env settings and the
   secret restarts the app containers on each app server (and jobs server),
   one server at a time, as any change to an app's settings does.
@@ -120,14 +116,14 @@ lost server loses only cached copies:
   `maxmemory-policy allkeys-lru` throws away the least recently used keys
   when the memory is full, so Redis never refuses a write for lack of room.
 
-Losing `cache001` therefore loses zero durable data. Replace it by adding a
-new server with [Add a server](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_server.md)
+Losing `cache001` loses zero durable data. Replace it by adding a new server
+with [Add a server](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_server.md)
 (your systems repository has its own copy under `operating_procedures/`).
-The triage agent's replacement playbooks replace only app, jobs, and
-load-balancer servers, so a person replaces a failed `cache001`.
-**Never put a session, a job, an order, or any value that you cannot rebuild
-in this cache.** If the app needs that, keep it in Postgres, or write a
-different recipe that adds locked backups.
+The triage agent's replacement playbooks only cover app, jobs, and
+load-balancer servers, so a person handles replacing a failed `cache001`.
+**Never put a session, a job, an order, or any value you cannot rebuild in
+this cache.** Keep durable data in Postgres, or write a different recipe that
+adds locked backups.
 
 **Network.** Redis listens only on `127.0.0.1` and on `cache001`'s WireGuard
 address (`private_ip`, `10.20.5.1`), on port `6379`. It never listens on
@@ -158,13 +154,13 @@ places and never Git:
 
 > [!NOTE]
 > **Why the vault key is `shop_REDIS_PASSWORD` and not a `custom_` name.**
-> The person's command, `set-up-outside-services secrets`, makes only the
-> keys that the apps list under `secrets_from_vault`. It refuses a key that
-> no app lists, so a key such as `custom_redis_password` would have no way
-> into the vault without the coding agent seeing the value. Listing the key
-> under the app that uses the cache is the way the Stack supports. The
-> cost: one app owns the password. A second app that uses the cache would
-> get its own, different random password, so this recipe covers one app.
+> `set-up-outside-services secrets` only generates keys listed by an app under
+> `secrets_from_vault` and refuses unlisted keys, so a key like
+> `custom_redis_password` would have no way into the vault without the coding
+> agent seeing the value. Listing the key under the app that uses the cache is
+> the supported path. The trade-off is that one app owns the password (a
+> second app would get its own separate random password), so this recipe
+> covers one app.
 
 **MMWatchdog.** One new file, `mmwatchdog_checks/custom_redis.yml`, with two
 check groups. Both names use underscores only, so they match `^[a-z0-9_]+$`
@@ -588,11 +584,11 @@ servers.
 
 ## Verification check
 
-Run these on the laptop, after the apply steps. They only read. The laptop
-reaches only the systems desk, so each command goes through
-`ssh desk01-agent`. It runs in the desk's checkout of your systems repository,
-where `ssh -F ssh/config` reaches the servers. The coding agent never reads
-the password, so none of these commands shows it.
+Run these read-only commands on your laptop after the apply steps. Because
+your laptop only reaches the systems desk, each command runs through
+`ssh desk01-agent` in the desk's checkout of your systems repository, where
+`ssh -F ssh/config` reaches the servers. The coding agent never reads the
+password, so none of these commands prints it.
 
 **1. The firewall and WireGuard on `cache001`:**
 
@@ -680,10 +676,10 @@ says.
    `REDIS_PASSWORD` (the Stack removes it when the key leaves
    `secrets_from_vault`).
 2. **Remove `cache001`** with `operating_procedures/remove_a_server.md`
-   (`server_name: cache001`), which takes the server out of service,
-   out of the inventory, and out of the peers and firewall rules, and then
-   destroys it at the provider. The person agrees to the destroy.
-   The server's Redis data goes with it. It was only a cache.
+   (`server_name: cache001`), which takes the server out of service, removes
+   it from the inventory, WireGuard peers, and firewall rules, and then
+   destroys it at the provider after you confirm the destroy. The server's
+   Redis data goes with it because it's only a cache.
 3. **In one commit, remove the rest:**
    - the fleet stage `custom_redis_cache_server` from
      `playbooks/every_server.yml` (keep the boundary comments);
@@ -711,3 +707,6 @@ says.
    from the app servers (`ssh desk01-agent 'cd systems_repository && ssh -F ssh/config root@10.20.1.1 "ufw show added; wg show wg0 allowed-ips"'`
    shows no `10.20.5.` address). MMWatchdog on the remaining servers has no
    `custom_redis_cache` group (`mmwatchdog status --json`).
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

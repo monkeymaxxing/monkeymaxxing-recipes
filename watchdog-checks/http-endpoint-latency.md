@@ -9,121 +9,59 @@ author: monkeymaxxing
 
 # Watch the response time of extra web addresses
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one MMWatchdog check file with one `http` check for each web
-address you list. Each check sends one request a minute and warns when the
-answer is slow, has an unexpected HTTP status code, or comes with a
-certificate that is not valid.
+This recipe adds one MMWatchdog check file with an `http` check for each web address you list. Every minute, each check sends one request and warns if the response is slow, returns an unexpected HTTP status code, or has an invalid TLS certificate.
 
 ## When to use this (and when you don't need it)
 
-The core already watches each app's health page at its public host name. On
-the Stack, the `public_sites` check group on `util01` asks every app's
-`health_url_path` every 15 seconds. The group sends an `sos` when an answer
-fails or takes longer than 5 seconds for 30 seconds. On Solo, the
-`apps_and_tunnel` check group asks each app's health page through Caddy on
-`solo01`. So you do not need this recipe to learn that a site is down.
+The core already monitors each app's health page at its public hostname. On the Stack, the `public_sites` check group on `util01` checks every app's `health_url_path` every 15 seconds and fires an `sos` if a request fails or takes longer than 5 seconds for 30 seconds straight. On Solo, `apps_and_tunnel` checks each app's health page through Caddy on `solo01`. You don't need this recipe just to know when a site is down.
 
 Use this recipe when you want:
 
-- **A warning while a page is slow, before it is down.** A health page that
-  takes 4 seconds passes the Stack's 5-second limit, but your users already
-  feel the delay. The default limit here is 2 seconds. You change the limit
-  with `response_time_limit` under `custom:`.
-- **Checks of addresses that the core does not ask.** Examples are a separate
-  API host such as `api.example.com`, a search page that queries the
-  database, or a status page of an admin area.
+- **An early warning for slow pages before they go down.** A health page taking 4 seconds still passes the Stack's 5-second limit even though users already feel the lag. This recipe defaults to 2 seconds, configurable via `response_time_limit` under `custom:`.
+- **Checks on addresses the core doesn't poll**, such as a separate API host (`api.example.com`), a search page that hits the database, or an admin status page.
 
 Three limits to know:
 
-- **MMWatchdog measures no response time as a number.** The `http` check
-  passes or fails. The limit is the check group's `time_limit_per_run`, and a
-  request that has no full answer within that time fails. So one limit applies
-  to every address in the list, because MMWatchdog sets the time limit for a
-  whole check group.
-- **Each run opens a new connection.** The time of a run includes the DNS
-  lookup, the TCP connection, the TLS handshake, and the answer. That time is
-  close to what a new visitor waits for the first page.
-- **A page behind Cloudflare Access answers with a redirect to its sign-in
-  page.** A check of that page measures Cloudflare, not your app. Choose an
-  address that answers without a login, such as a health path.
+- **MMWatchdog doesn't record response times as numbers.** Each `http` check is pass/fail against the group's `time_limit_per_run`, so any request that doesn't finish in time fails. Because `time_limit_per_run` applies to the whole check group, every listed address shares the same threshold.
+- **Every run opens a fresh connection.** Measured time includes DNS lookup, TCP connect, TLS handshake, and response body - roughly what a cold visitor waits for their first page load.
+- **Pages behind Cloudflare Access redirect to a sign-in page.** Checking a protected URL measures Cloudflare's login redirect, not your app - pick an unauthenticated endpoint like a health path instead.
 
-The `http` check verifies the server's certificate on every HTTPS request, so
-an expired or wrong certificate also fails the check. For a warning days
-before a certificate expires, use the recipe
-[domain-and-tls-expiry](domain-and-tls-expiry.md).
+Because `http` checks verify the server's TLS certificate on every HTTPS request, an expired or mismatched certificate fails the check immediately. If you want advance warnings days before a certificate expires, use [domain-and-tls-expiry](domain-and-tls-expiry.md).
 
 ## What it adds and what it costs
 
-It costs $0. It adds no server, no package, no container, and no role.
+Cost is $0 - this recipe adds no server, package, container, or role.
 
-It adds:
+What it adds:
 
-- One file, `mmwatchdog_checks/custom_http_endpoint_latency.yml`, with one
-  check group, `custom_http_endpoint_latency`. Each address you list gets one
-  check, such as `api_health_answers_in_time`.
-- One entry, `custom_http_endpoint_latency.yml`, in `mmwatchdog_check_files`:
-  in the `util_server` group of `inventories/servers.yml` on the Stack (the
-  checks run on `util01`), and in `mmx_project_settings.yml` on Solo (the
-  checks run on `solo01`).
-- Settings under `custom.http_endpoint_latency:` in
-  `mmx_project_settings.yml`.
+- One file, `mmwatchdog_checks/custom_http_endpoint_latency.yml`, defining check group `custom_http_endpoint_latency` with one check per listed address (such as `api_health_answers_in_time`).
+- One entry, `custom_http_endpoint_latency.yml`, in `mmwatchdog_check_files` - inside the `util_server` group of `inventories/servers.yml` on the Stack (so checks run on `util01`), or in `mmx_project_settings.yml` on Solo (so checks run on `solo01`).
+- Settings under `custom.http_endpoint_latency:` in `mmx_project_settings.yml`.
 
-Each address gets one request a minute. The ongoing work is small: edit the
-list when you add or remove an address, and raise `response_time_limit` if
-the warning fires for a page that is slow on purpose.
+Each listed address receives one request per minute. Ongoing maintenance is light: update the list when endpoints change, and bump `response_time_limit` if a page is legitimately slower.
 
 ## Data, security, and backups
 
-The recipe is stateless. It stores no data of its own, so it needs no backup
-and no restore proof. MMWatchdog keeps its normal check readings, as it does
-for every check.
+This recipe is stateless and stores no data of its own, so it needs no backup or restore proof beyond MMWatchdog's normal check history.
 
-- **Network:** each run makes one outgoing HTTPS request to each address. The
-  recipe opens no port, so it adds no firewall rule and no WireGuard
-  connection.
-- **Secrets:** none. The checks need no token, key, or password. List only
-  addresses that answer without a login. Never put a key or a token in a URL:
-  MMWatchdog prints the configuration, and the URL is in the check file. An
-  address that needs a login is outside this recipe.
-- **Certificate verification is never skipped.** The check trusts the
-  system's certificate authorities. The template has no setting that turns
-  verification off.
-- **Check group name:** `custom_http_endpoint_latency`. It uses underscores
-  only and matches `^[a-z0-9_]+$`, so on the Stack the triage agent can run
-  `sudo mmwatchdog check-now custom_http_endpoint_latency --count-as-scheduled-run`.
-- **Alerts:** every check has `alert_severity: warn`. A warn wakes nobody. On
-  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
-  warning, then sends it to the team's contact methods. A slow page is no
-  reason to wake someone, and a page that stops answering is already an `sos`
-  from the core's `public_sites` check. When an address in this list is on
-  the same host as a core check, an outage sends both the core `sos` and this
-  recipe's `warn`.
+- **Network:** each run makes one outbound HTTPS request per listed address. This recipe opens no ports and needs no firewall or WireGuard changes.
+- **Secrets:** none. Only list addresses that respond without authentication, and never put tokens or keys in a URL (MMWatchdog prints its config and the URL lives in the check file). Authenticated URLs are outside this recipe.
+- **TLS verification stays on.** Checks trust the system's certificate authorities, with no option to skip verification.
+- **Check group name:** `custom_http_endpoint_latency` uses underscores only (`^[a-z0-9_]+$`), so on the Stack the triage agent can run `sudo mmwatchdog check-now custom_http_endpoint_latency --count-as-scheduled-run`.
+- **Alerts:** every check uses `alert_severity: warn`, which never wakes anyone up. On the Stack, MMHotline gives the triage agent 15 minutes to handle warnings before forwarding them to your team's contact methods. A slow page shouldn't page someone at night, and a full outage already triggers an `sos` from the core `public_sites` check (if a listed URL shares a host with a core check, an outage triggers both the core `sos` and this `warn`).
 
 ## Apply steps
 
-The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-systems desk update (`ssh desk01-update`) watches, and changes no core file.
-The coding agent does not need to stop for any of them.
+This recipe touches no vault keys, `sudoers`, `ssh/`, core files, or anything watched by `ssh desk01-update`, so your coding agent doesn't need to pause for approval on those.
 
-The coding agent adapts these values to the team's system:
+Values your coding agent adapts to your system:
 
-- `endpoints`: the team's addresses. Use `https://` addresses at the team's
-  public host names, so the check sees what users see.
-- `expected_http_status_codes`, only for an address that does not answer
-  `200` when healthy. MMWatchdog does not follow redirects, so an address
-  that redirects on purpose lists the redirect code, such as `[301]`.
-- `response_body_contains`, only for an address whose healthy answer always
-  holds a known text, such as `ok`.
-- `response_time_limit`, if the team wants another limit.
+- `endpoints`: your public `https://` URLs, so checks test the same path users hit.
+- `expected_http_status_codes`: only for URLs that don't return `200` when healthy (MMWatchdog doesn't follow redirects, so an intentional redirect needs e.g. `[301]`).
+- `response_body_contains`: only for URLs whose healthy response always includes a fixed string like `ok`.
+- `response_time_limit`: adjust if 2 seconds doesn't fit your endpoints.
 
-**1. Add the settings** under `custom:` in `mmx_project_settings.yml`. On both
-the Stack and Solo, `custom:` is inside the `# --- Custom extensions ---`
-lines. When `custom:` is still `custom: {}`, replace that line with the block
-below. When it already has other keys, add only the `http_endpoint_latency:`
-key and keep the rest:
+**1. Add the settings** under `custom:` in `mmx_project_settings.yml` (inside `# --- Custom extensions ---` on both Stack and Solo). If `custom:` is currently `custom: {}`, replace it with the block below; if it already has other keys, add only `http_endpoint_latency:` and keep the rest:
 
 ```yaml
   custom:
@@ -145,19 +83,16 @@ key and keep the rest:
         #   expected_http_status_codes: [301]
 ```
 
-Each endpoint has these fields:
+Each endpoint supports these fields:
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Lowercase letters, digits, and underscores only. It starts the check name, such as `api_health_answers_in_time`. Unique in the list. Keep it short: an alert title holds at most 120 characters, and MMWatchdog shortens a longer one. |
-| `url` | The address to ask, starting with `https://` or `http://`. No user name, password, key, or token in it. |
-| `expected_http_status_codes` | Optional. A list of the codes that count as healthy, such as `[200, 204]`. Without it: `[200]`. |
-| `response_body_contains` | Optional. A text that a healthy answer always holds. MMWatchdog reads at most 1 MiB of the answer. |
+| `name` | Unique slug using lowercase letters, digits, and underscores only; becomes the prefix of `<name>_answers_in_time`. Keep it short, since MMWatchdog truncates alert titles past 120 characters. |
+| `url` | Address to probe (`https://` or `http://`) with no username, password, key, or token embedded. |
+| `expected_http_status_codes` | Optional list of healthy status codes, such as `[200, 204]` (defaults to `[200]`). |
+| `response_body_contains` | Optional fixed substring that a healthy response must contain (MMWatchdog inspects up to 1 MiB of the body). |
 
-**2. Create `mmwatchdog_checks/custom_http_endpoint_latency.yml`.** MMX renders
-this template on the server into
-`/etc/mmwatchdog/check_groups/custom_http_endpoint_latency.yml`. The template
-refuses a wrong name or time limit before anything reaches a server.
+**2. Create `mmwatchdog_checks/custom_http_endpoint_latency.yml`.** MMX renders this template to `/etc/mmwatchdog/check_groups/custom_http_endpoint_latency.yml` on the server and fails early if a name or time limit is invalid:
 
 ```yaml
 {{- /*
@@ -269,49 +204,29 @@ echo $?
 sudo mmwatchdog status custom_http_endpoint_latency --json
 ```
 
-`check-now` must exit with status 0, and each address's check must be `ok`
-with the message `HTTP 200 and configured content match`. The message names
-the status code that arrived, so an address with `[301]` shows `HTTP 301`.
-Each check's `duration_ns` is how long its request took, in nanoseconds:
-`184000000` means 0.18 seconds. The `duration_ns` of a healthy address should
-be well below `response_time_limit`. If it is close to the limit, raise the
-limit or make the page faster before the warning fires. `status` must show
-every check of the group healthy.
+`check-now` must exit 0, with every check reporting `ok` and `HTTP 200 and configured content match` (or the configured status code, such as `HTTP 301`). `duration_ns` gives request time in nanoseconds (`184000000` is 0.18 seconds) and should sit comfortably below `response_time_limit` - if it's close, raise the limit or speed up the endpoint before warnings fire. `status` must show every check in the group as healthy.
 
-A slow address fails with a message such as:
+A slow endpoint fails with a message like:
 
 ```text
 Get "https://api.example.com/health": no answer within 2s (time_limit_per_run)
 ```
 
-A wrong status code fails with `expected HTTP 200, received 503`. A missing
-text fails with
-`HTTP response body does not contain the text in response_body_contains`.
+An unexpected status code fails with `expected HTTP 200, received 503`, and missing body text fails with `HTTP response body does not contain the text in response_body_contains`.
 
-To see the warning work, on a test system only: set `response_time_limit` to
-`1ms`, apply, and run `check-now` again. No request over the internet
-finishes in 1 millisecond, so each check fails with
-`no answer within 1ms (time_limit_per_run)`. Put the limit back and apply.
+To test the warning path on a test system only: temporarily set `response_time_limit` to `1ms`, apply, and rerun `check-now`. Because no internet request finishes in 1 ms, every check fails with `no answer within 1ms (time_limit_per_run)`. Restore your normal limit and apply again afterward.
 
 ## Clean removal
 
-Take these steps in one commit, so the system is the same as before:
+Make these changes in one commit to return the system to its original state:
 
-1. Remove `custom_http_endpoint_latency.yml` from `mmwatchdog_check_files`,
-   and keep the other entries: in the `util_server` group of
-   `inventories/servers.yml` (Stack), or in `mmx_project_settings.yml` (Solo).
-2. Delete `mmwatchdog_checks/custom_http_endpoint_latency.yml` and
-   `custom_recipes/http-endpoint-latency.md`.
-3. Remove only the `http_endpoint_latency:` key from `custom:` in
-   `mmx_project_settings.yml`. Leave every other custom setting in place.
-   Leave `custom: {}` only when no other custom settings remain.
-4. Remove the `http-endpoint-latency` entry from `custom_extensions:` in the
-   checklist file.
-5. Run `mmx validate`, then apply the commit with `every_server` (Stack) or
-   `solo_server` (Solo).
+1. Remove `custom_http_endpoint_latency.yml` from `mmwatchdog_check_files` while keeping the remaining entries - in the `util_server` group of `inventories/servers.yml` (Stack) or in `mmx_project_settings.yml` (Solo).
+2. Delete `mmwatchdog_checks/custom_http_endpoint_latency.yml` and `custom_recipes/http-endpoint-latency.md`.
+3. Remove only `http_endpoint_latency:` from `custom:` in `mmx_project_settings.yml`, leaving any other custom settings intact (use `custom: {}` only if nothing else remains).
+4. Delete the `http-endpoint-latency` entry from `custom_extensions:` in your checklist file.
+5. Run `mmx validate`, then apply the commit with `every_server` (Stack) or `solo_server` (Solo).
 
-The run deletes `custom_http_endpoint_latency.yml` from both the candidate
-directory and the live `/etc/mmwatchdog/check_groups/`, because the file is no
-longer in `mmwatchdog_check_files`. MMWatchdog then stops the checks. The
-recipe kept no data, opened no port, and added no secret, so nothing else
-needs undoing.
+MMX removes `custom_http_endpoint_latency.yml` from both the candidate directory and `/etc/mmwatchdog/check_groups/`, and MMWatchdog stops running the checks. Because the recipe stores no data, opens no ports, and adds no secrets, nothing else needs cleanup.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

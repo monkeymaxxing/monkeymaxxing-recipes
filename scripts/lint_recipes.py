@@ -5,7 +5,7 @@
   python3 scripts/lint_recipes.py --check-pr-vetting <base-ref>
 
 The first form checks, for each `<category>/*.md` recipe (README.md files are
-not recipes): the frontmatter fields, the trust banner right after the title,
+not recipes): the frontmatter fields, the title and bottom trust banner,
 and, for `services/` and `watchdog-checks/`, the six required headings in
 order. It also checks that relative Markdown links in the repository's
 Markdown files point at files that exist.
@@ -123,7 +123,7 @@ def check_frontmatter(category, path, fields, errors):
 
 
 def check_banner(path, body, errors):
-    """The first non-blank line is `# Title`, and the two banner lines follow after blank lines only."""
+    """The first non-blank line is `# Title`, and the last two non-blank lines are TRUST_BANNER."""
     name = relative(path)
     lines = body.split('\n')
     index = 0
@@ -132,11 +132,11 @@ def check_banner(path, body, errors):
     if index >= len(lines) or not lines[index].startswith('# '):
         errors.append('%s: the title line "# ..." must come right after the frontmatter' % name)
         return
-    index += 1
-    while index < len(lines) and not lines[index].strip():
-        index += 1
-    if lines[index:index + 2] != TRUST_BANNER:
-        errors.append('%s: the trust banner must follow the title word for word (see CONTRACT.md, "The trust banner")'
+    end = len(lines)
+    while end > 0 and not lines[end - 1].strip():
+        end -= 1
+    if end < 2 or lines[end - 2:end] != TRUST_BANNER:
+        errors.append('%s: the trust banner must sit at the bottom of the recipe word for word (see CONTRACT.md, "The trust banner")'
                       % name)
 
 

@@ -13,49 +13,52 @@ vetted_method: review-only
 
 # Move from Vercel to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-A code export does not move users, private files, jobs, or service settings.
-This guide rehearses a complete service replacement before a separate production cutover.
-The [copyable app](from-vercel/) runs a private customer portal outside Vercel.
-The [test record](from-vercel/testing.md) lists proved behavior and remaining live checks.
+Exporting code alone doesn't move users, private files, background jobs, or
+platform settings. This guide walks through rehearsing a full service
+replacement before running a separate production cutover. The
+[copyable app](from-vercel/) runs a private customer portal outside Vercel, and
+the [test record](from-vercel/testing.md) lists what has been verified and
+which live checks remain.
 
 | Source difference | Guidance and destination behavior |
 | --- | --- |
-| v0 builds code; Vercel hosts the app. | The tested source was hand-written on Vercel. The rehearsal proves Vercel service portability, without another v0 generation or purchase. |
-| Neon PostgreSQL 18 supplied the source database. | Preserve the original `pg_dump` archive. Use matching version 18 clients to read the archive. The tested schema restored into PostgreSQL 17. |
-| Managed Neon Auth owns users and password hashes. | Export `neon_auth` as well as `public`. Import password credentials into app-owned accounts. Users keep passwords and log in again. |
-| Native auth sessions and signing keys belong to the old identity service. | Preserve native material privately in the archive. Destination sessions start empty and use revocable PostgreSQL rows. |
-| Private Vercel Blob is separate from Postgres. | Export every object's bytes. Match object keys, lengths, and SHA-256 before importing into a private S3-compatible bucket. |
-| Vercel Functions dispatch reports through `after` and `waitUntil`. | A permanent destination jobs process claims PostgreSQL rows with `SKIP LOCKED`. Report output and completion commit together. |
-| Vercel Cron calls an authenticated HTTP route at 03:00 UTC. | The jobs process schedules daily archiving through a database lock and a unique UTC date. No public Cron endpoint or shared Cron secret remains. |
-| Platform settings contain variables outside Git. | Save every variable name separately. Recreate destination secrets through the destination secret store. Never copy native credentials into the destination image. |
-| Vercel supplies process scaling and networking. | The destination reads `PORT` and `WEB_CONCURRENCY`, exposes `/healthz`, and uses the Stack's multi-host PostgreSQL helper. |
-| Edge, middleware, and image features vary between incoming apps. | This source uses Node handlers, with no Edge middleware, `next/image`, ISR, or Server Actions. No replacement was needed for absent features. |
+| v0 generates code; Vercel hosts the app. | The tested source was hand-written on Vercel, so this rehearsal proves Vercel service portability without needing another v0 generation or purchase. |
+| Neon PostgreSQL 18 supplied the source database. | Keep the original `pg_dump` archive and read it with matching PostgreSQL 18 clients. The tested schema restored cleanly into PostgreSQL 17. |
+| Managed Neon Auth owns users and password hashes. | Export `neon_auth` alongside `public` and import password hashes into app-owned accounts. Users keep their passwords and sign in again. |
+| Native auth sessions and signing keys belong to the old identity service. | Keep the native archive private; destination sessions start empty and use revocable PostgreSQL rows. |
+| Private Vercel Blob lives outside Postgres. | Export every object's bytes and match object keys, lengths, and SHA-256 hashes before importing into a private S3-compatible bucket. |
+| Vercel Functions dispatch reports through `after` and `waitUntil`. | A dedicated destination jobs process claims PostgreSQL rows with `SKIP LOCKED`, committing report output and completion together. |
+| Vercel Cron calls an authenticated HTTP route at 03:00 UTC. | The jobs process handles daily archiving through a database lock and a unique UTC date, removing the public Cron route and shared secret. |
+| Platform settings hold variables outside Git. | Save every variable name separately and recreate destination secrets in your secret store - never bake native credentials into the destination image. |
+| Vercel handles process scaling and networking. | The destination reads `PORT` and `WEB_CONCURRENCY`, exposes `/healthz`, and connects through the Stack's multi-host PostgreSQL helper. |
+| Edge, middleware, and image features vary per app. | This source uses Node handlers with no Edge middleware, `next/image`, ISR, or Server Actions, so none of those needed replacement here. |
 
-The rehearsal uses invented accounts and documents. The rehearsal changes no source rows, source jobs, source schedule, DNS, or deployment.
-Source and destination reports have no external side effects. Real customer queues need exclusive ownership during cutover.
-No purchase or plan change is part of the export or rehearsal.
-Existing account plans and provider transfer allowances still govern access.
+The rehearsal runs on invented accounts and documents without touching source
+rows, jobs, schedules, DNS, or deployments. Because these synthetic reports
+have no external side effects, real customer queues still need exclusive
+ownership during cutover. Neither export nor rehearsal requires a purchase or
+plan upgrade, though your existing account plan and transfer allowances still
+apply.
 
 ## Prepare the export package
 
-The person supplies an existing source export and authorizes read-only access when an export is incomplete.
-The coding agent inventories the following artifacts before running the destination:
+You provide an existing source export (or authorize read-only access if part of
+it is missing). Before running the destination, your coding agent inventories
+these artifacts:
 
 - Source code, Git revision, dependency lockfile, and `vercel.json`.
-- A custom-format `pg_dump` containing `public` and `neon_auth`.
-- Downloaded Blob objects, object keys, original filenames, byte counts, and SHA-256.
-- Every source environment-variable name, including integration-generated names.
-- Job state and completed output, Cron definitions, and the source's active processing behavior.
-- A protected copy of the existing synthetic users' password for the login check.
+- A custom-format `pg_dump` containing both `public` and `neon_auth`.
+- Downloaded Blob objects along with their object keys, original filenames, byte counts, and SHA-256 hashes.
+- Every source environment variable name, including integration-generated names.
+- Job state, completed output, Cron definitions, and how the source currently processes jobs.
+- A protected copy of the synthetic users' password for the login check.
 
-Reuse existing verified exports. Re-export only missing artifacts.
-For a missing database archive, load source database credentials into protected PostgreSQL environment variables.
-Run a matching `pg_dump`, without putting a connection password in command arguments:
+Reuse verified exports you already have, and re-export only what's missing. If
+you need a fresh database archive, load source database credentials into
+protected PostgreSQL environment variables and run a matching `pg_dump` without
+passing a password on the command line:
 
 ```sh
 umask 077
@@ -63,32 +66,33 @@ pg_dump --format=custom --schema=public --schema=neon_auth \
   --file "$NATIVE_ARCHIVE"
 ```
 
-`NATIVE_ARCHIVE` names the private archive file. PostgreSQL reads connection settings from the protected environment.
-Keep the archive and password hashes outside Git, with directory mode `700` and file mode `600`.
-The full archive can contain signing keys and session tokens.
+`NATIVE_ARCHIVE` points to the private archive file while PostgreSQL reads
+connection details from the environment. Keep the archive and password hashes
+outside Git with directory mode `700` and file mode `600`, since the full
+archive can contain signing keys and session tokens.
 
-For missing files, use the source's authenticated private Blob download path.
-Compare the Blob list with all database document rows, including pagination.
-Stop if an object is missing or a digest differs.
-Save downloaded files under original filenames, or name each file with the file's SHA-256.
-Use digest filenames when original filenames collide.
+For missing files, download them through Vercel Blob's authenticated private
+download path and compare the full paginated Blob listing against every
+database document row - stop if any object is missing or a digest disagrees.
+Save downloaded files under their original filenames, or name each file by its
+SHA-256 digest when original filenames collide.
 
-Save environment names in a non-secret JSON file:
+Record all environment variable names in a non-secret JSON file:
 
 ```json
 {"env_var_names":["DATABASE_URL","DATABASE_URL_UNPOOLED","NEON_AUTH_BASE_URL","NEON_AUTH_COOKIE_SECRET","BLOB_READ_WRITE_TOKEN","CRON_SECRET"]}
 ```
 
-Add all integration-generated names from the project's environment inventory.
-The verified source had 21 names, including `PG*`, `POSTGRES_*`, and `VITE_NEON_AUTH_URL` aliases.
-The example JSON shows the app's six required names, rather than a complete project inventory.
-Use the Vercel project environment API or dashboard to list names.
-Discard values from reports and ordinary logs.
+Include every integration-generated name from the project inventory (the
+verified source had 21 names, including `PG*`, `POSTGRES_*`, and
+`VITE_NEON_AUTH_URL` aliases; the snippet above shows only the app's six
+required names). List names via the Vercel project environment API or
+dashboard, and keep actual values out of reports and ordinary logs.
 
 ## Copy and build the portable app
 
-Copy `migrations/from-vercel/` into your app repository.
-Run the following commands from the copied app directory on your assigned Linux build host:
+Copy `migrations/from-vercel/` into your app repository, then build and test
+from that directory on your Linux build host using Node 24:
 
 ```sh
 export npm_config_cache="${TMPDIR:-/tmp}/vercel-exit-npm"
@@ -98,20 +102,21 @@ npm test
 npm run build
 ```
 
-Use Node 24. The build needs no database or storage credentials.
-The lockfile pins Next.js 16.4.5 and the native-compatible password utility.
-The app reuses the Next.js framework example's runtime, PostgreSQL helper, storage, and HTTP structure.
-The portable browser forms and API paths replace the source UI and `/api/portal` routes.
-Stable IDs are retained. Existing bookmarked API URLs need adaptation before a production cutover.
+The build needs no database or storage credentials; the lockfile pins Next.js
+16.4.5 and the compatible password utility. The app shares the Next.js
+framework example's runtime, PostgreSQL helper, storage layer, and HTTP layout.
+Its portable browser forms and API paths replace the source UI and
+`/api/portal` routes while preserving stable IDs - if external clients or
+bookmarks hit the old API URLs, adapt those paths before a production cutover.
 
 ## Restore the archive for offline extraction
 
-Use a new, isolated scratch database, separate from the destination app database.
-The archive restore creates the original source tables in the scratch database.
-The export command reads the scratch tables through a read-only transaction.
-No source connection is needed when the existing archive is complete.
+Restore the archive into a fresh, isolated scratch database (separate from the
+destination app database) so the export command can read the original source
+tables in a read-only transaction. When your existing archive is complete, no
+live connection to the source is needed.
 
-Supply the following paths through your protected process environment:
+Set these paths in your protected process environment:
 
 | Variable | Required value |
 | --- | --- |
@@ -123,38 +128,39 @@ Supply the following paths through your protected process environment:
 | `SOURCE_ENV_NAMES_FILE` | JSON inventory containing `env_var_names` |
 | `SOURCE_DATABASE_URL` | Protected connection URL for the isolated scratch database |
 
-Convert the archive without exposing data in the terminal:
+Extract SQL from the archive without printing data to the terminal:
 
 ```sh
 python3 scripts/prepare-archive.py
 ```
 
-The script omits only the archive's redundant `CREATE SCHEMA public` entry.
-A fresh PostgreSQL database already contains the `public` schema.
-The script does not rewrite native table definitions or rows.
-The script refuses an existing `native.sql` to protect prior exports.
+The script strips only the redundant `CREATE SCHEMA public` line (since a fresh
+PostgreSQL database already has `public`), leaves native table definitions and
+rows untouched, and refuses to overwrite an existing `native.sql`.
 
-Load scratch database connection settings into PostgreSQL's protected environment.
-Verify the selected database is the newly assigned scratch database.
-Then restore the SQL and create the canonical snapshot:
+Load the scratch database connection settings into PostgreSQL's protected
+environment, confirm you are pointing at the scratch database, then restore the
+SQL and generate the canonical snapshot:
 
 ```sh
 psql --set ON_ERROR_STOP=1 --file "$PRIVATE_EXPORT_DIR/native.sql"
 npm run export-snapshot
 ```
 
-The snapshot contains account hashes, stable IDs, owned data, jobs, schedule history, source migration history, and environment names.
-Object files are copied under their SHA-256 names and checked against metadata.
-The export refuses unsupported identity states, external identity providers, organizations, or an unexpected Cron schedule.
-Add explicit mappings before migrating apps with those features.
-A PostgreSQL downgrade is not generally guaranteed. Test each incoming schema on the chosen destination version.
-See the [PostgreSQL export documentation](https://www.postgresql.org/docs/current/app-pgdump.html).
+The snapshot captures account hashes, stable IDs, owned data, jobs, schedule
+history, source migration history, and environment names, while copying object
+files under their SHA-256 names and checking them against metadata. The export
+refuses unsupported identity states, external identity providers,
+organizations, or unexpected Cron schedules - add explicit mappings first if
+your app uses them. Because PostgreSQL downgrades aren't guaranteed in general,
+test each incoming schema against your destination PostgreSQL version (see the
+[PostgreSQL export documentation](https://www.postgresql.org/docs/current/app-pgdump.html)).
 
 ## Supply destination settings
 
-The person assigns an empty destination PostgreSQL database and an empty private S3-compatible bucket.
-The coding agent verifies database and bucket ownership before importing.
-Do not use another app's database or bucket.
+Assign an empty destination PostgreSQL database and an empty private
+S3-compatible bucket, and have your coding agent confirm ownership of both
+before importing so it never touches another app's data.
 
 | Variable | Required value |
 | --- | --- |
@@ -167,15 +173,17 @@ Do not use another app's database or bucket.
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Credentials restricted to the assigned bucket |
 | `PRIVATE_EXPORT_DIR` | Protected canonical snapshot directory |
 
-The literal `PASSWORD` and `ACCOUNT_ID` values are placeholders. Store actual credentials in your protected environment or secret store.
-Remove source credentials from the destination environment.
-The destination needs no `NEON_AUTH_*`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, or Vercel token.
-Use a loopback S3 mock only for isolated tests. Real R2 authorization needs its own live check.
+`PASSWORD` and `ACCOUNT_ID` are placeholders; store real credentials in your
+protected environment or secret store. Drop source credentials from the
+destination environment - the destination doesn't use `NEON_AUTH_*`,
+`BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, or Vercel tokens. Use a loopback S3
+mock only for isolated tests; real R2 authorization still needs its own live
+check.
 
 ## Import without starting jobs
 
-Keep destination web and job processes stopped while importing.
-Run migrations and import the snapshot:
+Keep destination web and job processes stopped while migrating and importing
+the snapshot:
 
 ```sh
 npm run migrate
@@ -184,53 +192,55 @@ npm run import-snapshot
 npm run import-snapshot
 ```
 
-Expect two destination migration versions and a successful import.
-The repeated import verifies storage and recognizes the identical snapshot.
-A changed snapshot or populated destination without an import receipt is refused.
-Do not modify `snapshot.json` after importing.
+Expect two destination migration versions and a clean idempotent import: the
+second `import-snapshot` run re-checks storage and recognizes the identical
+snapshot, while refusing a modified snapshot or a populated database with no
+import receipt. Don't edit `snapshot.json` after importing.
 
-The import preserves account, record, document, and report UUIDs.
-Native passwords remain unchanged. Source migration history stays in the import receipt.
-Document keys remain unchanged. Conditional object writes protect existing object bytes.
-A failed database import can leave verified objects in the assigned bucket.
-An unchanged retry reuses identical bytes. Conflicting bytes cause a visible failure.
+The import preserves account, record, document, and report UUIDs, keeps native
+passwords and document keys intact, and stores source migration history in the
+import receipt. Conditional object writes protect existing bytes: if a database
+import fails partway through and leaves verified objects in the bucket, an
+unchanged retry reuses identical bytes while conflicting bytes trigger a clear
+failure.
 
-Native sessions are intentionally invalidated. Returning users must log in again.
-If importing through a container, mount only the protected snapshot directory read-only.
-Give the container's `node` user ownership of the mounted copy, while retaining directory mode `700` and file mode `600`.
-Do not make credential exports readable by every local user.
-No native signing key is used by destination authentication.
-Password reset, social login, organization roles, and email delivery are outside this two-account fixture.
+Native sessions are invalidated on purpose, so returning users sign in again
+(no native signing key is used at the destination). If you import from inside a
+container, mount only the protected snapshot directory read-only and give the
+container's `node` user ownership of the mounted copy while keeping directory
+mode `700` and file mode `600` - never make credential exports world-readable.
+Password reset, social login, organization roles, and email delivery are
+outside this two-account fixture.
 
 ## Replay the source behavior
 
-Use another fresh destination database and bucket for the automated rehearsal.
-The rehearsal creates, edits, and processes synthetic destination data.
-The rehearsal refuses an existing `accounts` table.
-Supply `FIXTURE_PASSWORD` through the protected environment, without printing the value.
-Select two unused local ports:
+Point the automated rehearsal at a fresh destination database and bucket - the
+rehearsal creates, edits, and processes synthetic data and refuses to run if an
+`accounts` table already exists. Pass `FIXTURE_PASSWORD` through the protected
+environment without printing it, and choose two unused local ports:
 
 ```sh
 export TEST_WEB_PORTS=8041,8042
 npm run test-rehearsal
 ```
 
-The rehearsal runs migrations, imports twice, and starts two destination web processes.
-The rehearsal uses each exported user's original password.
-The rehearsal verifies stable IDs, ownership, descriptions, exact file hashes, cross-server sessions, jobs, scheduling, and logout revocation.
-Only the rehearsal's child processes are stopped at completion.
-The rehearsal leaves synthetic destination data for inspection.
+The rehearsal runs migrations, imports twice, and starts two destination web
+processes. Signing in with each exported user's original password, it verifies
+stable IDs, ownership, descriptions, exact file hashes, cross-server sessions,
+jobs, scheduling, and logout revocation. When finished, it stops only its own
+child processes and leaves the synthetic destination data in place for
+inspection.
 
-Start a separate imported copy for a person to inspect:
+To inspect an imported copy in a browser, start a separate copy:
 
 ```sh
 npm run web
 ```
 
-Use the HTTPS origin to log in with each existing account.
-Confirm the account's record and file. Download the file and compare the original SHA-256.
-A browser needs HTTPS because the session cookie uses `Secure`.
-API tests explicitly send cookies to private HTTP ports.
+Open the HTTPS origin, sign in with each existing account, check its record and
+file, and download the file to compare against the original SHA-256 hash.
+Browsers need HTTPS because the session cookie sets `Secure` (API tests send
+cookies explicitly over private HTTP).
 
 After verifying the imported pending jobs, start the destination worker:
 
@@ -238,42 +248,45 @@ After verifying the imported pending jobs, start the destination worker:
 npm run jobs
 ```
 
-The jobs process polls the queue and schedules daily archiving at or after 03:00 UTC.
-The scheduler catches the current day's run after a late start.
-Several workers share one unique daily row. Archiving and the schedule receipt commit together.
-Archiving marks completed reports older than 30 days and retains report output.
-To check the archive operation immediately on synthetic data, run:
+The jobs process polls the queue and schedules daily archiving at or after
+03:00 UTC, catching the current day's run if started late. Concurrent workers
+coordinate on one unique daily row so archiving and its schedule receipt commit
+together, marking completed reports older than 30 days while keeping their
+output. If a worker stops mid-run, its open transaction rolls back and leaves
+unfinished reports available. To test archiving immediately on synthetic data,
+run:
 
 ```sh
 node scripts/manage.mjs archive-reports
 ```
 
-The command records a manual run without consuming the scheduled daily run.
-A stopped worker's open transaction rolls back, leaving unfinished reports available.
+That records a manual run without consuming the scheduled daily slot.
 
 ## Check new destination behavior
 
-Use another empty PostgreSQL database and private test bucket for the inherited framework suite.
-Set `APP_ENV=staging` and the protected `FIXTURE_PASSWORD`.
-Then run:
+Point the inherited framework suite at another empty PostgreSQL database and
+private test bucket, set `APP_ENV=staging` and `FIXTURE_PASSWORD`, and run:
 
 ```sh
 export TEST_WEB_PORTS=8051,8052
 node tests/services.mjs
 ```
 
-The suite checks registration, owned CRUD, uploads, concurrent and interrupted workers, additive migrations, deadlines, and graceful shutdown.
-The test-data command is `npm run seed-test-data` and requires `APP_ENV=development` or `APP_ENV=staging`.
-The seed must never replace an imported source dataset.
+The suite covers registration, owned CRUD, uploads, concurrent and interrupted
+workers, additive migrations, deadlines, and graceful shutdown. The seed
+command (`npm run seed-test-data`) requires `APP_ENV=development` or
+`APP_ENV=staging` and must never replace an imported source dataset.
 
-If the database service belongs entirely to your test guest, enable the restart check:
+If your test guest owns the PostgreSQL service exclusively, you can also enable
+the restart check:
 
 ```sh
 export TEST_DATABASE_RESTART_ARGV='["pg_ctlcluster","17","main","restart"]'
 node tests/services.mjs
 ```
 
-A database restart proves reconnection after disconnection. A restart does not prove a primary promotion.
+Note that a database restart verifies reconnection after a disconnect, not
+primary promotion.
 
 ## Prepare the later Stack deployment
 
@@ -284,13 +297,14 @@ podman build --build-arg RELEASE=REVIEWED_COMMIT \
   --tag ghcr.io/example/vercel-exit:REVIEWED_COMMIT .
 ```
 
-The image runs as the unprivileged `node` user.
-The image commands are `node scripts/web.mjs`, `node scripts/manage.mjs migrate`, and `node scripts/manage.mjs jobs`.
-The coding agent adds another app to the existing systems repository.
-Inventory existing ports, databases, buckets, vault entries, and release tags before editing.
-Choose unused names and ports. The following example uses `vercel_portal` and ports 8007/8008.
+The image runs as the unprivileged `node` user with commands
+`node scripts/web.mjs`, `node scripts/manage.mjs migrate`, and
+`node scripts/manage.mjs jobs`. To add the app to your systems repository, have
+your coding agent inventory existing ports, databases, buckets, vault entries,
+and release tags first, then pick unused names and ports (this example uses
+`vercel_portal` and ports 8007 and 8008).
 
-Add this entry under the existing `vars.apps` mapping in `mmx_project_settings.yml`:
+Add this block under `vars.apps` in `mmx_project_settings.yml`:
 
 ```yaml
 vercel_portal:
@@ -320,30 +334,34 @@ vercel_portal:
       sql: select count(*) = 2 from schema_migrations where version in ('0001_portal.sql', '0002_record_descriptions.sql')
 ```
 
-`asset_directory` must be `/app/.next/static`. The Stack mounts the current and
-previous release's assets at that path. An old browser page can still fetch its
-JavaScript after a release switch. Do not point the asset setting at an empty directory.
+Set `asset_directory` to `/app/.next/static` (never an empty directory) so the
+Stack keeps the current and previous releases' bundles mounted and open browser
+pages can still fetch their JavaScript across a release switch.
 
-Provision private buckets through your existing account procedure.
-The setup (`set-up-outside-services`) makes the vault keys `vercel_portal_database_password` and `vercel_portal_<VARIABLE>` for each name in `secrets_from_vault`, and with staging01 their `staging_` copies. Nobody adds them by hand. Keep secret values out of Git.
-Production's `R2_BUCKET` must equal `production_uploads_r2_bucket`.
+Provision private buckets through your standard account procedure. Running
+`set-up-outside-services` generates the vault keys
+`vercel_portal_database_password` and `vercel_portal_<VARIABLE>` for each name
+in `secrets_from_vault` (plus `staging_` copies when `staging01` is enabled);
+nobody adds them by hand, and secret values stay out of Git. Make sure
+production's `R2_BUCKET` matches `production_uploads_r2_bucket`.
 
-In `playbooks/every_server.yml`, preserve existing entries. Add the database
-password to production's database role input:
+In `playbooks/every_server.yml`, keep existing entries intact and add the
+database password to production's database role input:
 
 ```yaml
 database_passwords:
   vercel_portal: "{{ .secrets.vercel_portal_database_password }}"
 ```
 
-Add the staging equivalent to staging's database role input:
+And to staging's database role input:
 
 ```yaml
 database_passwords:
   vercel_portal: "{{ .secrets.staging_vercel_portal_database_password }}"
 ```
 
-Extend `app_secrets` for production's `app_server` and `jobs_server` role calls:
+Extend `app_secrets` for production's `app_server` and `jobs_server` role
+calls:
 
 ```yaml
 vercel_portal_database_password: "{{ .secrets.vercel_portal_database_password }}"
@@ -351,7 +369,8 @@ vercel_portal_R2_ACCESS_KEY_ID: "{{ .secrets.vercel_portal_R2_ACCESS_KEY_ID }}"
 vercel_portal_R2_SECRET_ACCESS_KEY: "{{ .secrets.vercel_portal_R2_SECRET_ACCESS_KEY }}"
 ```
 
-For staging's `app_server`, retain the left names and use these staging values:
+For staging's `app_server`, keep the same left-hand names and point them to the
+staging vault keys:
 
 ```yaml
 vercel_portal_database_password: "{{ .secrets.staging_vercel_portal_database_password }}"
@@ -359,70 +378,79 @@ vercel_portal_R2_ACCESS_KEY_ID: "{{ .secrets.staging_vercel_portal_R2_ACCESS_KEY
 vercel_portal_R2_SECRET_ACCESS_KEY: "{{ .secrets.staging_vercel_portal_R2_SECRET_ACCESS_KEY }}"
 ```
 
-`env:` gives every environment the same value, so with staging01 staging reads production's `APP_ORIGIN` and `R2_BUCKET`. Tell the person this before adding staging01.
+Because `env:` applies the same values to every environment, `staging01` would
+read production's `APP_ORIGIN` and `R2_BUCKET` unless overridden - tell the
+person before adding `staging01`.
 
-Extend `deployed_image_tags.staging`, `deployed_image_tags.production`,
-`public_host_names.staging`, and `public_host_names.production` in `inventories/servers.yml`.
-Each mapping needs a `vercel_portal` entry. Use the reviewed image's full commit tag
-and your distinct public host names. Follow your initial setup's account steps
-to add tunnel routing and Access protection for staging. Preserve existing app routes.
+In `inventories/servers.yml`, add a `vercel_portal` entry to
+`deployed_image_tags.staging`, `deployed_image_tags.production`,
+`public_host_names.staging`, and `public_host_names.production`, using the
+reviewed full commit tag and distinct public host names. Follow your initial
+setup steps to add tunnel routing and Cloudflare Access protection for staging
+while preserving existing app routes.
 
-Run `mmx validate` in the systems repository. Review the resulting changes and
-the app's checklist entries with the person before applying configuration.
-Use the existing `every_server` procedure to create the additional database,
-settings, and containers. Read MMX's result before continuing.
+Run `mmx validate` in the systems repository and review the changes and
+checklist entries with the person before applying configuration through
+`every_server` (which creates the new database, settings, and containers). Read
+MMX's output before continuing.
 
-Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for staging,
-the production release and its approval setting, and rollback. The ordinary deploy command is:
+For staging deploys, production deploys (with their approval step), and
+rollbacks, follow `operating_procedures/deploy_and_roll_back_an_app_release.md`:
 
 ```sh
 ./server_management_scripts/run_mmx_on_util01 run deploy --var environment_name=staging
 ```
 
-That command deploys the selected environment's configured releases. Check every
-app's requested tag first. A shared environment must not contain another app's
-unapproved pending tag.
+Because that command deploys every app's configured release in the target
+environment, check all requested tags first so an unapproved pending tag from
+another app doesn't slip in.
 
-Use `asset_directory: /app/.next/static` so old browser bundles survive a release switch.
-The first restore check covers migrations only. Add data checks after the import is verified.
-
-No production deployment is part of phase 1.
+Point the first restore drill at migrations only, adding data checks after the
+import is verified. Phase 1 doesn't include a production deployment.
 
 ## Keep cutover and rollback explicit
 
-Phase 2 requires the person's approval and the shared Stack system.
-Freeze source writes and explicit job dispatch before taking final exports.
-Disable the source Cron schedule before destination scheduling becomes authoritative.
-Import the final snapshot into a fresh destination, then verify all account, row, object, and job mappings.
-Switch traffic only after the final checks pass.
+Phase 2 requires your approval and the shared Stack system. Freeze source
+writes and explicit job dispatch before taking the final export, and disable
+the source Cron schedule before destination scheduling takes over. Import the
+final snapshot into a fresh destination, re-verify every account, row, object,
+and job mapping, and switch traffic only once those checks pass.
 
-Prove the destination works with source services inaccessible.
-Keep app processes running through real primary switches in each direction.
-Check HTTP sessions, unique writes, private downloads, and report output after reconnecting.
-Repeat through transaction-mode PgBouncer if enabled.
-Restore the database and objects independently, then compare the saved manifest.
+Confirm the destination works when source services are unreachable. Keep app
+processes running through planned primary switches in both directions, checking
+HTTP sessions, unique writes, private downloads, and report output after
+reconnecting (and repeat through transaction-mode PgBouncer if enabled). Run
+independent database and object restores and compare them against the saved
+manifest.
 
-Before destination writes begin, rollback can return traffic to the unchanged source.
-After destination writes begin, source and destination differ.
-Rollback then requires reconciling destination changes before returning traffic.
-Never blindly repeat an uncertain write or restore an old snapshot over newer data.
-Record actual downtime, remaining data gaps, and rollback boundaries during the live cutover.
+Before destination writes begin, rollback is simply pointing traffic back to
+the untouched source. Once the destination accepts writes, the two systems
+diverge, so rolling back requires reconciling destination changes first - never
+blindly repeat an uncertain write or restore an old snapshot over newer data.
+Record actual downtime, any data gaps, and rollback boundaries during cutover.
 
-For incoming apps using images, middleware, caching, or Server Actions, inventory every dependency before cutover.
-Follow the [Next.js self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting) for shared caches, action keys, and release skew.
-The [private Blob documentation](https://vercel.com/docs/vercel-blob/private-storage) explains why object credentials and bytes need separate export.
+If your incoming app uses `next/image`, middleware, caching, or Server Actions,
+inventory every dependency before cutover and follow the
+[Next.js self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting)
+for shared caches, action keys, and release skew. See Vercel's
+[private Blob documentation](https://vercel.com/docs/vercel-blob/private-storage)
+for why object credentials and bytes must be exported separately.
 
 ## Fill a laptop or staging with test data
 
-The command fills a developer's laptop database or staging with invented test data.
-Use the guide's local database and bucket settings and run migrations first.
-Supply `FIXTURE_PASSWORD` and run:
+To populate a laptop database or staging environment with invented test data,
+configure your local database and bucket settings, run migrations, supply
+`FIXTURE_PASSWORD`, and run:
 
 ```sh
 APP_ENV=development npm run seed-test-data
 ```
 
-For staging, use `APP_ENV=staging` with its own database and bucket.
-`npm run seed-test-data -- --accounts 200000` makes enough rows to show slow queries.
-The count includes the two fixed accounts. Extra accounts get one owned record each
-and no documents or report jobs. Reruns add missing rows; a smaller count removes nothing.
+For staging, use `APP_ENV=staging` with its own database and bucket. Pass
+`--accounts 200000` (`npm run seed-test-data -- --accounts 200000`) to generate
+enough rows to expose slow queries. That count includes the two fixed accounts;
+extra accounts get one owned record each with no documents or report jobs.
+Reruns add any missing rows, while a smaller count removes nothing.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

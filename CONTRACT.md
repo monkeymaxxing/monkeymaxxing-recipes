@@ -51,7 +51,7 @@ a recipe, so only the person who did the check may write them.
 
 ## The trust banner
 
-Right after the title, every recipe has this banner, word for word:
+At the bottom of the page, every recipe ends with this banner, word for word:
 
 ```markdown
 > [!IMPORTANT]
@@ -61,27 +61,27 @@ Right after the title, every recipe has this banner, word for word:
 ## Required sections
 
 Every `services/` and `watchdog-checks/` recipe has these sections, with
-these exact headings, in this order:
+these exact headings, in this order (followed by the trust banner at the
+bottom):
 
-1. **The trust banner** (above).
-2. **`## When to use this (and when you don't need it)`**: the problem it
+1. **`## When to use this (and when you don't need it)`**: the problem it
    solves, the sign that a team needs it, and when the core already covers
    the need. For example: "Postgres can cache this for you until X."
-3. **`## What it adds and what it costs`**: new servers, packages,
+2. **`## What it adds and what it costs`**: new servers, packages,
    containers, settings, and checks; the monthly cost; and the ongoing work,
    such as upgrades.
-4. **`## Data, security, and backups`**: whether the service keeps data
+3. **`## Data, security, and backups`**: whether the service keeps data
    that matters (stateful) or can be rebuilt from nothing (stateless). For
    stateful data, how it is backed up to locked storage and how a restore is
    proven. Also every WireGuard connection, firewall rule, and MMWatchdog
    check it adds.
-5. **`## Apply steps`**: the exact files to create or change, the
+4. **`## Apply steps`**: the exact files to create or change, the
    `custom_` check file names, what goes in the `# --- Custom extensions ---`
    slots and under `custom:`, and which values the coding agent adapts to
    the team's system.
-6. **`## Verification check`**: a command to run and the output that proves
+5. **`## Verification check`**: a command to run and the output that proves
    the recipe works.
-7. **`## Clean removal`**: how to take everything out again, including
+6. **`## Clean removal`**: how to take everything out again, including
    data, settings, checks, firewall rules, and the `custom_extensions:`
    entry, so the system is the same as before.
 
@@ -89,8 +89,8 @@ these exact headings, in this order:
 
 These guides are reference documents, and they keep the shape of their
 family, which the category's `README.md` describes. They need the
-frontmatter and the trust banner. They do not need the seven headings, but
-they answer the same questions:
+frontmatter and the trust banner at the bottom. They do not need the six
+headings above, but they answer the same questions:
 
 | Question | `providers/` | `frameworks/` | `migrations/` |
 | --- | --- | --- | --- |

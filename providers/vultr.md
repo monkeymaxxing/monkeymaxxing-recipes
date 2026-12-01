@@ -13,117 +13,63 @@ vetted_method: script-tests
 
 # Vultr Cloud Compute
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-Vultr calls a server an **instance** and a server type a **plan**. Follow the shared
-[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts),
-[enrollment contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#enroll-a-server-before-the-first-mmx-run),
-and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup): accounts in
-[chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md),
-servers in [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md).
+Vultr calls a server an **instance** and a server size a **plan**. Follow the shared [script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts), [enrollment contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#enroll-a-server-before-the-first-mmx-run), and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup) - specifically [chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md) for accounts and [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md) for servers.
 
 ## The provider's web console
 
-The person sees the servers in Vultr's customer portal, <https://my.vultr.com/>,
-under **Compute**.
+View your servers in Vultr's customer portal at <https://my.vultr.com/> under **Compute**.
 
 ## Credentials on the systems desk
 
-The person owns the provider token; the coding agent reaches the provider
-through the desk's API proxy, as
-[Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk)
-says.
+You own the provider token, and your coding agent calls Vultr through the desk's API proxy as described in [Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk).
 
-Set `systems_desk_provider_api_url: https://api.vultr.com/v2/` in `mmx_project_settings.yml`, including the trailing slash.
-The person types the key on the laptop with the laptop key command below, and you move it to
-the desk right after the bootstrap. To replace the key later, the person runs
-`ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path instances`.
-A server listing uses `http://127.0.0.1:8081/instances`.
+Set `systems_desk_provider_api_url: https://api.vultr.com/v2/` in `mmx_project_settings.yml` (keep the trailing slash). Enter the key on your laptop using the laptop key command below, then move the key to the desk right after bootstrap. To rotate the key later, run `ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path instances`. Server listings hit `http://127.0.0.1:8081/instances`.
 
 ### The laptop key command
 
-The values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
+Values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
 
-- **Script:** `~/example-setup/enter-the-vultr-key`.
-- **Values:** one, the account's **API key**.
-- **Shape:** 36 capital letters and digits.
-- **Read-only call:** `GET https://api.vultr.com/v2/instances?per_page=1` with `Authorization: Bearer KEY`. HTTP 200 accepts the key.
-- **Key file line:** the key.
+- **Script:** `~/example-setup/enter-the-vultr-key`
+- **Values:** one value - the account's **API key**
+- **Shape:** 36 uppercase letters and digits
+- **Read-only check:** `GET https://api.vultr.com/v2/instances?per_page=1` with `Authorization: Bearer KEY` (HTTP 200 confirms the key)
+- **Key file line:** the key itself
 
-When the key's address list is on, the list must hold the laptop's address until the bootstrap ends, and then the desk's ([Vultr's address list for API keys](#vultrs-address-list-for-api-keys)). A refusal `Unauthorized IP address` names that cause.
+If Vultr's IP access list is enabled for the key, it must include your laptop's IP during bootstrap and the desk's IP afterward (see [Vultr's address list for API keys](#vultrs-address-list-for-api-keys)). An `Unauthorized IP address` error points to that list.
 
-
-The five provider scripts use `curl` and `jq` with the request function below, on the desk through the
-proxy and on `util01` with `util01`'s own API key, so neither needs Vultr's command-line tool. Reason:
-`vultr-cli` retries a request through its library with no way to turn retries off, and a repeated create
-whose answer was lost makes a second server; `curl` sends each request once.
+The five provider scripts talk to Vultr with `curl` and `jq` using the helper function below - going through the API proxy on the desk and using `util01`'s own key on `util01` - so neither machine needs `vultr-cli`. `vultr-cli`'s underlying library retries requests automatically with no way to turn retries off, which can create duplicate servers if a create response is dropped; `curl` sends each request once.
 
 ### The person's API key
 
-The person's API key is the account's own, from **Account → API**. It has every right, so it stays in the
-person's protected desk files.
+Your personal API key is the account-level key under **Account -> API**. Because it has full account permissions, keep it in your protected desk files only.
 
 ### util01's API key
 
-`util01` creates, lists, powers off and deletes instances with its own API key, which belongs to an
-[API-only service user](https://docs.vultr.com/platform/iam/service-user/how-to-create-a-service-user),
-not to a person: the weekly restore drill creates and deletes `restore01`, the daily leftover check lists
-the instances, and the triage agent's server replacements power a failed server off, create its replacement
-and delete the failed one. The person creates the service user `example-systems-util01` with an IAM policy
-that allows exactly these [IAM actions](https://docs.vultr.com/platform/iam/policies/iam-policy-actions-map/compute-actions),
-on resources `*`:
+`util01` needs its own API key - attached to an [API-only service user](https://docs.vultr.com/platform/iam/service-user/how-to-create-a-service-user), not a personal account - to create and delete `restore01` during weekly restore drills, run the daily leftover-server check, and let the triage agent power off, replace, and delete a failed server. Create the service user `example-systems-util01` with an IAM policy granting only these [IAM actions](https://docs.vultr.com/platform/iam/policies/iam-policy-actions-map/compute-actions) on resources `*`:
 
 | IAM action | Why `util01` needs it, and which script's call |
 | --- | --- |
 | `compute.instance.Create` | Create a server: `create_a_server_at_the_provider`, `POST /v2/instances` |
-| `compute.instance.List` | List servers: every script but the price script, `GET /v2/instances` |
-| `compute.instance.Read` | Read one server while it starts: `create_a_server_at_the_provider`, `GET /v2/instances/ID` |
-| `compute.instance.Update` | Power a server off for the triage agent's replacements: `power_off_a_server_at_the_provider`, `POST /v2/instances/ID/halt` |
+| `compute.instance.List` | List servers: every script except the price script, `GET /v2/instances` |
+| `compute.instance.Read` | Poll a server while it boots: `create_a_server_at_the_provider`, `GET /v2/instances/ID` |
+| `compute.instance.Update` | Power off a server for triage replacements: `power_off_a_server_at_the_provider`, `POST /v2/instances/ID/halt` |
 | `compute.instance.Delete` | Delete a server: `destroy_a_server_at_the_provider`, `DELETE /v2/instances/ID` |
-| `compute.sshkey.List` | Find the SSH key the create names: `create_a_server_at_the_provider`, `GET /v2/ssh-keys` |
-| `compute.sshkey.Read` | Read the keys that listing returns: `create_a_server_at_the_provider`, `GET /v2/ssh-keys` |
+| `compute.sshkey.List` | Look up the named SSH key during create: `create_a_server_at_the_provider`, `GET /v2/ssh-keys` |
+| `compute.sshkey.Read` | Read the SSH keys returned by that listing: `create_a_server_at_the_provider`, `GET /v2/ssh-keys` |
 
-Vultr's action map (checked 2026-11-12) names no separate action for halt, start or reboot:
-`compute.instance.Update` ("Update instance") covers the halt, as a real round showed (below). The policy
-allows both `compute.sshkey.List` and `compute.sshkey.Read`, the rights with which the create's key
-listing passed on a real account. The price script and the operating systems' listing read
-public listings that need no key, so they need no action. Resources stay `*` because a future instance's
-ID is unknown: the key can delete any instance of the account, so keep other systems in another Vultr
-account. `set-up-outside-services secrets` asks for the service user's API key at a hidden prompt and saves
-it in the vault as `util01_provider_api_token`; the scripts read it from `SERVER_PROVIDER_API_TOKEN`.
-`util01` needs no other setting and no program beyond Debian's `curl` and `coreutils` and the Stack's `jq`.
+Vultr's action map (checked 2026-11-12) has no separate action for halt, start, or reboot; live testing confirmed `compute.instance.Update` covers `/halt`, and key lookup during create requires both `compute.sshkey.List` and `compute.sshkey.Read`. The price and OS endpoints are public and need no API key or IAM action. Resources stay `*` because future instance IDs aren't known ahead of time - since that lets the key delete any instance in the account, keep unrelated systems in a separate Vultr account. `set-up-outside-services secrets` prompts for the service user's key at a hidden prompt and stores it in the vault as `util01_provider_api_token`, which the scripts read via `SERVER_PROVIDER_API_TOKEN`. `util01` needs nothing beyond Debian's `curl`, `coreutils`, and the Stack's `jq`.
 
-A policy made before this Stack version, for the restore drill only, lacks `compute.instance.Update`, so
-`replace_failed_servers` cannot power a failed server off, and may lack `compute.sshkey.Read`. To widen it,
-the person adds both to the service user's policy in Vultr's IAM; the API key stays the same, so
-nothing changes in the vault. To replace the key after a leak, the person makes a new key for the service
-user, runs `set-up-outside-services secrets --replace util01_provider_api_token`, the coding agent runs
-`every_server`, and the person deletes the old key.
+Older policies built only for restore drills lack `compute.instance.Update` (blocking `replace_failed_servers` from powering off a failed server) and may also lack `compute.sshkey.Read`. Add both actions to the service user's IAM policy in Vultr - the API key itself doesn't change, so the vault needs no update. If the key leaks, create a new key for the service user, run `set-up-outside-services secrets --replace util01_provider_api_token`, have your coding agent run `every_server`, and delete the old key.
 
 ### Vultr's address list for API keys
 
-In the service user's **API Access → Access Control List**, allow `util01`'s actual public IPv4 address as
-a `/32`, and its IPv6 address as a `/128` when API calls use IPv6. Apply the same restriction to the
-person's key, with the desk's public address. Reopen the saved list and test from each caller. Update
-`util01`'s entry after `util01` is replaced, before its provider jobs run. A refused address answers HTTP
-401 (`Unauthorized IP address`) and created nothing: check the caller's address against the saved list and
-correct the list. A systems desk with more than one outgoing address can alternate between allowed and
-refused requests. Reason: a valid key still fails from an unlisted address, and calls can prefer IPv6.
-When the team turns on the access list for `util01`'s key, put both of `util01`'s addresses on it, its
-IPv4 address and its IPv6 address: `util01` has both, and a server with both may call over either, so with
-one missing, `util01`'s calls fail with `Unauthorized IP address` from time to time.
-Vultr answers HTTP 401 `Unauthorized IP address` also for a call that the key's user is not allowed to make,
-as a real round on 2026-11-12 showed: before the service user had all seven actions above, its key was
-refused the SSH-key listing and the halt with that answer. So for that answer check the service user's
-policy against the table above as well as the address list.
+In the service user's **API Access -> Access Control List**, add `util01`'s public IPv4 address as `/32` and its IPv6 address as `/128` (if you turn on the access list for `util01`, include both addresses, since a dual-stack server can call over either and a missing family causes intermittent `Unauthorized IP address` errors). Apply the same restriction to your personal key using the desk's public IP, then reopen the saved list and test from each host. Remember to update `util01`'s entry after replacing `util01`, before its scheduled provider jobs run.
+
+A refused IP returns HTTP 401 (`Unauthorized IP address`) without creating anything; note that a desk with multiple outbound IPs will alternate between succeeding and failing if only one IP is listed. Live testing on 2026-11-12 also showed that Vultr returns the exact same HTTP 401 `Unauthorized IP address` error when a service user lacks a required IAM action (such as SSH-key listing or halt), so check both the IAM policy table above and the IP access list whenever you see that error.
 
 ## The provider scripts' request function
 
-Put the function, with the value above it, at the top of each script, after `#!/bin/bash` and
-`set -euo pipefail`. It goes through the API proxy where `SERVER_PROVIDER_API_TOKEN` is empty (the
-coding agent on a desk) and sends the key itself where it is set (`util01`'s jobs, and the person's own
-terminal during the first desk's bootstrap). It works in Debian's `bash` and in macOS's `bash` 3.2.
+Place these helpers right after `#!/bin/bash` and `set -euo pipefail` at the top of each script. When `SERVER_PROVIDER_API_TOKEN` is empty (your coding agent on the desk), requests go through the local API proxy; when it's set (`util01`'s jobs and your laptop during initial desk bootstrap), the script sends the bearer token itself. The code runs on both Debian's `bash` and macOS's `bash` 3.2.
 
 ```bash
 vultr_api_address=https://api.vultr.com/v2/   # systems_desk_provider_api_url
@@ -174,14 +120,11 @@ vultr_list() {
 }
 ```
 
-The time limits are 10 seconds to connect and 120 seconds for an answer. The function withholds an error's
-body, and the scripts print only selected fields, because an instance's answer holds its
-`default_password`. Never pass the key or first-boot data as command-line arguments.
+Timeouts are 10 seconds to connect and 120 seconds total. `vultr_request` withholds error response bodies and the scripts output only selected fields because Vultr's instance payload includes `default_password`. Never pass the API key or first-boot user data on the command line.
 
 ## The five provider scripts
 
-Each script is `#!/bin/bash`, `set -euo pipefail`, the value and the functions above, then its own part
-below, in `server_management_scripts/` under the contract's names.
+Build each script in `server_management_scripts/` under its contract filename by starting with `#!/bin/bash`, `set -euo pipefail`, and the helpers above, then appending the script body below.
 
 `read_the_monthly_price_at_the_provider`:
 
@@ -361,67 +304,27 @@ echo "server $server_id is not stopped after 5 minutes" >&2
 exit 1
 ```
 
-The list script maps an instance's `label` to the contract's name, `main_ip` to its public IPv4 address
-(`0.0.0.0`, before Vultr assigns one, to an empty address), and `power_status` to `power_state`: Vultr's
-`running` and `stopped` are the contract's words. IDs are Vultr's instance UUIDs. Labels can repeat, so
-every lifecycle action uses the ID, and the create records the account's instance IDs before the POST:
-when the POST's answer is lost or refused, it looks once more after 30 seconds and accepts only exactly one
-new ID with the exact label; otherwise it stops without a retry. Reason: another POST could duplicate an
-accepted create. Vultr's exact answer for a plan a region has run out of is not verified, so the script
-retries no error as a capacity refusal. The create asks for public networking with IPv6, no VPC
-(`enable_vpc: false`), no automatic backups and no firewall group, and returns once the instance is
-`active` and `running` with an address: that does not mean cloud-init and WireGuard have finished.
+`list_the_servers_at_the_provider` maps Vultr's `label` to `name`, `main_ip` to `public_ipv4_address` (turning `0.0.0.0` into an empty string before an IP is assigned), and `power_status` to `power_state` (`running` and `stopped` already match the contract). Instance IDs are UUIDs. Because Vultr allows duplicate labels, every lifecycle action targets the ID, and `create_a_server_at_the_provider` snapshots existing IDs before sending the `POST`: if the response is lost or refused, it waits 30 seconds, re-lists instances, and accepts a single new ID with that exact label - otherwise it stops without retrying, so a second `POST` can't create a duplicate server. Because Vultr's exact error payload for an out-of-stock plan hasn't been verified, the script doesn't automatically retry capacity errors either. Each instance is created with public networking and IPv6, no VPC (`enable_vpc: false`), no automatic backups, and no firewall group; the script exits once the instance reports `active` and `running` with a public IPv4 address (cloud-init and WireGuard may still be finishing).
 
-The list, create, destroy and power-off scripts above, with `util01`'s path (a shell with `SERVER_PROVIDER_API_TOKEN`
-set) and a key whose service user had exactly the seven IAM actions in the table above, created a
-`vc2-1c-1gb` instance in `ams` with first-boot data in 46 seconds (Debian 13; root SSH with the named key
-and the first-boot data worked about 40 seconds later), listed it with `power_state` `running` and then
-`stopped`, powered it off in 3 seconds and again, on the stopped server, at once, and deleted it in 1
-second, on a real account (2026-11-12). A rerun of the destroy for the deleted ID counted as done. Before
-the user had all seven actions, the same key was refused the SSH-key listing and the halt with HTTP 401
-`Unauthorized IP address`. The price request answered `monthly_cost` 5 for `vc2-1c-1gb`, in US dollars:
-the answer has no currency field.
+In a live test on 2026-11-12 using `util01`'s path (`SERVER_PROVIDER_API_TOKEN` set) and a service user with exactly the seven IAM actions above, the scripts created a Debian 13 `vc2-1c-1gb` instance in `ams` with first-boot data in 46 seconds (root SSH with the named key and first-boot setup became ready about 40 seconds later), listed it as `running` and then `stopped`, powered it off in 3 seconds (and instantaneously when already stopped), and deleted it in 1 second, with a second destroy call for the deleted ID returning success. Before the service user had all seven actions, the same key got HTTP 401 `Unauthorized IP address` on SSH-key listing and halt. The price endpoint returned `monthly_cost: 5` for `vc2-1c-1gb` in USD (the API omits a currency field).
 
-The Stack's tests (`tests/vultr_provider_scripts_test.py`) run these blocks, with each `bash` on the test
-machine, against a stand-in for Vultr's API, through the proxy and with the key, including a create whose
-answer is lost and a listing of more than one page.
+The Stack's automated suite (`tests/vultr_provider_scripts_test.py`) runs these script blocks under each `bash` on the test machine against a fake Vultr API - both through the proxy and with a direct token - covering dropped create responses and multi-page listings.
 
 ## Plan, region, and image
 
-For the [server setup in chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md),
-the smallest matching regular plan is `vc2-2c-4gb` (2 vCPUs/4 GB/80 GB) for `app001`, `db01`, `util01` and
-`staging01`; `vc2-4c-8gb` (4 vCPUs/8 GB/160 GB) is the price screen's bigger option for a heavier app. The cheapest 1 GB and 2 GB plans fall below the
-Stack's starting requirements. Use x64 plans, because the template's downloads are AMD64. Amsterdam is `ams`.
+For [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md), the smallest matching regular plan is `vc2-2c-4gb` (2 vCPUs, 4 GB RAM, 80 GB disk) for `app001`, `db01`, `util01`, and `staging01`; `vc2-4c-8gb` (4 vCPUs, 8 GB RAM, 160 GB disk) is the larger option for heavier apps. Vultr's 1 GB and 2 GB plans sit below the Stack's minimums. Stick to x64 plans because the Stack downloads AMD64 binaries. Amsterdam is `ams`.
 
-**Stock:** the public `GET https://api.vultr.com/v2/regions/REGION/availability?type=vc2` answers without
-a key (checked 2026-11-18) and lists in `available_plans` the plans the region can create now. Chapter 1
-plans with it, and chapter 3 reads it again before its one price screen, as
-[the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once) says. Before creation, read it again through `http://127.0.0.1:8081/` on the desk. A listed plan is not a
-reserved one.
+**Stock:** `GET https://api.vultr.com/v2/regions/REGION/availability?type=vc2` works without an API key (checked 2026-11-18) and returns `available_plans` currently in stock for that region. Chapter 1 checks it for planning, and chapter 3 rechecks it before the price confirmation screen in [the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once). Recheck through `http://127.0.0.1:8081/` on the desk right before creating a server, since listed availability isn't a reservation.
 
-**Prices.** `curl -sS 'http://127.0.0.1:8081/plans?type=vc2&per_page=500' | jq '.plans[] | select(.id == "vc2-2c-4gb") | {id, monthly_cost, hourly_cost, disk, locations}'`
-gives the plan's `monthly_cost` and `hourly_cost` in US dollars (on 2026-11-12, `5` and `0.007` for
-`vc2-1c-1gb`; the plan listing answers without a key too). Vultr bills a Cloud Compute server by the hour,
-up to 672 hours a month. Neither the answer nor Vultr's billing page says whether tax or the public IPv4
-address is included: show the person the numbers as Vultr's plan price and point to Vultr's price page for
-tax. Show the current price before creation. Vultr's
-[billing unit](https://docs.vultr.com/support/platform/billing/how-am-i-billed-for-my-servers) is at
-least one hour, even for a shorter test, and
-[stopped servers stay billed](https://docs.vultr.com/support/platform/billing/are-stopped-instances-still-billed-on-vultr)
-until destroyed.
+**Prices:** `curl -sS 'http://127.0.0.1:8081/plans?type=vc2&per_page=500' | jq '.plans[] | select(.id == "vc2-2c-4gb") | {id, monthly_cost, hourly_cost, disk, locations}'` prints `monthly_cost` and `hourly_cost` in USD (as of 2026-11-12, `5` and `0.007` for `vc2-1c-1gb`; the plan listing is also public). Vultr bills Cloud Compute servers hourly up to 672 hours per month. Because neither the API nor the billing docs state whether tax or the public IPv4 address is included, present these figures as Vultr's plan price and link Vultr's pricing page for tax. Always check the current price before creating a server. Vultr's minimum [billing unit](https://docs.vultr.com/support/platform/billing/how-am-i-billed-for-my-servers) is one hour even for brief tests, and [stopped servers stay billed](https://docs.vultr.com/support/platform/billing/are-stopped-instances-still-billed-on-vultr) until destroyed.
 
-Use Debian 13 x64, which includes cloud-init and permits the first key login as `root`
-(`server_image: Debian 13 x64 (trixie)`, the name in `GET http://127.0.0.1:8081/os`). The create script
-resolves the name to Vultr's numeric `os_id` before each create, because an OS ID is not a release alias.
-It passes the renderer's cloud-config base64-encoded as `user_data`
-([cloud-init on Vultr](https://docs.vultr.com/how-to-deploy-a-vultr-server-with-cloudinit-userdata)).
+Use Debian 13 x64 (`server_image: Debian 13 x64 (trixie)`, matching `GET http://127.0.0.1:8081/os`), which ships with cloud-init and allows the initial `root` key login. The create script resolves that name to Vultr's numeric `os_id` on every run because numeric OS IDs aren't stable release aliases, then sends the rendered cloud-config base64-encoded as `user_data` (see [cloud-init on Vultr](https://docs.vultr.com/how-to-deploy-a-vultr-server-with-cloudinit-userdata)).
 
-Check [Account → Billing → Limits](https://docs.vultr.com/platform/billing/manage-account-limits/) for
-instance and cost limits, allowing a replacement and `restore01` at the same time. Limits vary by account.
+Check [Account -> Billing -> Limits](https://docs.vultr.com/platform/billing/manage-account-limits/) to make sure your account's instance and spending limits leave room for both a server replacement and `restore01` at the same time (limits vary per account).
 
 ## First boot
 
-In the copied `server_management_scripts/server_first_boot.cloud-config.yml`, insert these commands before `ufw default deny incoming`:
+In your copied `server_management_scripts/server_first_boot.cloud-config.yml`, add these lines right before `ufw default deny incoming`:
 
 ```sh
 ufw --force delete allow 22
@@ -429,9 +332,7 @@ ufw --force delete allow 22/tcp
 ufw --force delete allow OpenSSH
 ```
 
-Move `systemctl enable --now wg-quick@wg0` before the two commands that remove the early INPUT guards.
-Before removing those guards, check both `ufw-user-input` and `ufw6-user-input` for inherited public SSH accepts.
-For example, this check covers the image's unrestricted single-port SSH rules:
+Move `systemctl enable --now wg-quick@wg0` ahead of the two commands that drop the early `INPUT` guards, and verify that neither `ufw-user-input` nor `ufw6-user-input` keeps an inherited public SSH allow rule before dropping those guards (Vultr's Debian image can leave blanket SSH allows in place even with UFW's default-deny policy):
 
 ```sh
 for rules_command in iptables-save ip6tables-save; do
@@ -443,30 +344,17 @@ for rules_command in iptables-save ip6tables-save; do
 done
 ```
 
-Keep the early guards until WireGuard runs and both chains reject public SSH. The same file is the
-template that `util01`'s create renders, so the restore drill and the replacements get the correction too.
-Pass the renderer's result, without further changes, to the create. After boot, connect over WireGuard.
-Check `timeout 5m cloud-init status --wait --long`. Verify the expected WireGuard public key and address, and
-`/etc/cloud/cloud-init.disabled`. The marker can make cloud-init report `disabled`; the status alone then
-does not prove first boot finished. Check public TCP 22 from outside the server. Inspect first-boot service
-ordering over the private connection. Never print the private key or cloud-init user data while collecting
-proof. Reason: the Debian image can keep blanket SSH allows despite UFW's default-deny policy.
+Keep the early guards in place until WireGuard is up and both chains block public SSH. Because `util01` renders this same template when creating servers, restore drills and automated replacements inherit the fix too - pass the rendered output straight to `create_a_server_at_the_provider` without editing it.
 
-Run the first MMX configuration before any reboot or power test. If an earlier restart leaves private SSH
-refused, destroy and recreate the Vultr server (the cause was not isolated; the failure was not seen after
-the first MMX run).
+After boot, connect over WireGuard and verify `timeout 5m cloud-init status --wait --long`, the expected WireGuard public key and address, and `/etc/cloud/cloud-init.disabled` (that marker can make cloud-init report `disabled`, so status alone doesn't prove first boot succeeded). Probe public TCP 22 from outside to confirm it's closed, and inspect first-boot service ordering over WireGuard without printing the private key or cloud-init user data.
 
-Vultr's [VPC ranges](https://docs.vultr.com/support/products/network/can-i-specify-a-custom-network-address-range-for-my-vpc-network)
-are configurable and can overlap `10.20.0.0/16`: inspect existing attachments before keeping the WireGuard
-range. The [Vultr cloud-init datasource](https://docs.cloud-init.io/en/latest/reference/datasources/vultr.html)
-reads HTTP at `169.254.169.254`. Keep cloud-init disabled after enrollment and keep the metadata HTTP block.
-No other metadata-dependent agent was found on the checked Debian image; recheck failed units after a
-reboot when changing images. Reason: provider-network routes must not compete with WireGuard, and metadata
-keeps first-boot secrets.
+Run the first MMX configuration before attempting any reboot or power test; if an earlier reboot leaves private SSH refused, destroy and recreate the instance (the root cause wasn't isolated, and the failure didn't recur once MMX ran).
+
+Vultr's [VPC ranges](https://docs.vultr.com/support/products/network/can-i-specify-a-custom-network-address-range-for-my-vpc-network) are configurable and can overlap `10.20.0.0/16`, so check any existing VPC attachments before keeping the default WireGuard subnet so provider routes don't collide with WireGuard. The [Vultr cloud-init datasource](https://docs.cloud-init.io/en/latest/reference/datasources/vultr.html) reads HTTP from `169.254.169.254`, which stores first-boot secrets - keep cloud-init disabled after enrollment and keep the metadata HTTP block in place. No other metadata-dependent agent appeared on the tested Debian image; recheck failed units after a reboot whenever you change OS images.
 
 ## Keys and lifecycle
 
-The coding agent registers a key from the desk, through the proxy, with the person's key:
+Your coding agent registers an SSH key from the desk through the proxy using your personal key:
 
 ```sh
 jq -n --arg name 'util01, the mmhotline user' --arg ssh_key 'ssh-ed25519 AAAA... mmhotline@util01' \
@@ -475,11 +363,9 @@ jq -n --arg name 'util01, the mmhotline user' --arg ssh_key 'ssh-ed25519 AAAA...
   http://127.0.0.1:8081/ssh-keys | jq '.ssh_key | {id, name}'
 ```
 
-Compare the listed `ssh_key` (`GET /ssh-keys`) with the key's line before using the name, and give each key
-a name no other key has: the create accepts exactly one key per name. Register `util01`'s key before the
-first drill, because `util01`'s key can list SSH keys but not add them.
+Compare the listed `ssh_key` from `GET /ssh-keys` against your key line before referencing it, and give every key a unique name (`create_a_server_at_the_provider` requires an exact single match). Register `util01`'s key before the first restore drill, since `util01`'s IAM policy can list SSH keys but not add new ones.
 
-For a power test, the coding agent stops and starts the instance from the desk:
+To run a power test, your coding agent halts and starts the instance from the desk:
 
 ```sh
 ./server_management_scripts/power_off_a_server_at_the_provider --server-id SERVER_ID
@@ -487,25 +373,15 @@ curl -sS --fail-with-body -X POST http://127.0.0.1:8081/instances/SERVER_ID/star
 ./server_management_scripts/list_the_servers_at_the_provider | jq '.servers[] | select(.id == "SERVER_ID")'
 ```
 
-Wait for `power_state` `stopped` after the halt and `running` after the start. Vultr's
-[CLI reference](https://docs.vultr.com/reference/vultr-cli/instance/stop) describes its stop, the same
-`/halt`, as a graceful shutdown: confirm abrupt-cut behavior before counting a stop and start as a
-sudden-power-loss test. Before stopping, record the enabled and active states of `ssh.service` and
-`ssh.socket` over WireGuard, and check whether each active SSH unit starts after
-`cloud-init-network.service`. After starting, require a new key-checked SSH connection over WireGuard, no
-failed units, `wg0`, and `/etc/cloud/cloud-init.disabled`: `power_status` `running` alone does not pass.
+Wait for `power_state` to reach `stopped` after the halt and `running` after the start. Note that Vultr's [CLI reference](https://docs.vultr.com/reference/vultr-cli/instance/stop) describes `/halt` as a graceful shutdown, so verify abrupt-cut behavior separately before treating stop-and-start as a sudden-power-loss test. Before halting, record the enabled and active states of `ssh.service` and `ssh.socket` over WireGuard and check whether each active SSH unit starts after `cloud-init-network.service`. After booting back up, require a fresh key-verified SSH login over WireGuard, zero failed systemd units, an active `wg0`, and `/etc/cloud/cloud-init.disabled` - `power_status: running` alone isn't enough.
 
-Keep the shared [replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md),
-[removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md) and
-[restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md) procedures.
+Keep using the shared [replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md), [removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md), and [restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md) procedures.
 
 ## Console and rescue access
 
-Open **Products → the instance → View Console**. No separate console activation is required.
-Allow the console window to open, then test `root` with the shared root console password from the password manager.
-The [web console](https://docs.vultr.com/vultr-web-console-faq) works without SSH or WireGuard, so a person can repair broken networking.
+Open **Products -> the instance -> View Console** (no separate console activation is needed) and test logging in as `root` with the shared root console password from your password manager. Because the [web console](https://docs.vultr.com/vultr-web-console-faq) works without SSH or WireGuard, you can use it to fix broken networking.
 
-For a server that cannot boot, choose **Settings → Custom ISO → SystemRescue x64 → Attach ISO and Reboot**.
-Follow [Vultr's rescue guide](https://docs.vultr.com/troubleshoot-your-vps-with-bootable-isos), using View Console to identify and repair the installed disk.
-The rescue system has a separate firewall and starts SSH, so stop rescue SSH before mounting sensitive data.
-Detach the ISO and reboot from disk after repair.
+If a server won't boot, select **Settings -> Custom ISO -> SystemRescue x64 -> Attach ISO and Reboot** and follow [Vultr's rescue guide](https://docs.vultr.com/troubleshoot-your-vps-with-bootable-isos) through View Console to repair the disk. The rescue image runs its own firewall and starts SSH, so stop rescue SSH before mounting sensitive data, then detach the ISO and reboot from disk when finished.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

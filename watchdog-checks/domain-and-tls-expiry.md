@@ -14,92 +14,88 @@ vetted_method: review-only
 
 # Watch TLS certificates and DNS records
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one MMWatchdog check file. For each public name you list, it
-connects over TLS and warns you before the certificate expires. It can also
-ask a public DNS server for the name's records and warn you when the answer is
-not what you expect.
+This recipe adds one MMWatchdog check file that connects over TLS to each
+public host name you list and warns you before its certificate expires. It can
+also query a public DNS server for that host name's records and warn you if
+the answer changes unexpectedly.
 
 ## When to use this (and when you don't need it)
 
 You may not need this recipe. Cloudflare's Universal SSL certificate renews
-by itself, and the core's `http` checks of your public host names already
-verify the certificate. If a certificate expires, those `http` checks fail.
-But they fail after the expiry, when your users already see the error. This
-recipe warns you earlier.
+automatically, and the core `http` checks for your public host names already
+verify the certificate. Those `http` checks only fail after expiry, though -
+once your users are already seeing errors. This recipe warns you ahead of
+time.
 
 Use it when you want:
 
-- **An early `warn` before a certificate expires.** The default is 14 days
-  before expiry. You change it with `warn_before_expiry` under `custom:`.
-  This helps for a certificate that nothing renews for you: a custom domain
+- **An early `warn` before a certificate expires.** The default lead time is
+  14 days, which you can adjust with `warn_before_expiry` under `custom:`.
+  This is most useful for certificates nothing renews for you: a custom domain
   with its own certificate, a third-party API endpoint you depend on, or a
   mail server's TLS port such as IMAP on 993.
-- **A warning when a DNS answer changes unexpectedly.** The `dns` check asks
-  the public DNS server `1.1.1.1:53` for a record of your name. With
-  `expected_record_values`, the answer must hold exactly those values. A
-  record that someone changed, or that a mistake removed, then fails the
-  check.
+- **A warning when a DNS record changes unexpectedly.** The `dns` check
+  queries the public DNS server `1.1.1.1:53` for your host name. When you set
+  `expected_record_values`, the answer must match those exact values, so an
+  accidental edit or deleted record fails the check.
 
-Two limits to know:
+Two limits to keep in mind:
 
-- For a name behind the Cloudflare proxy, the TLS check sees Cloudflare's
-  certificate, which Cloudflare renews. The warning is then rarely useful.
-  The DNS answer for such a name is also Cloudflare's addresses, which can
-  change, so leave out `expected_record_values` for it. The check then only
-  requires that the name answers.
-- The `tls` check works for TLS that starts at the first byte: ports 443,
-  465, 993, and 995. A mail port that switches to TLS with STARTTLS, such as
-  587, needs MMWatchdog's `smtp` check instead. This recipe does not cover it.
+- For a host name behind the Cloudflare proxy, the TLS check sees
+  Cloudflare's certificate, which Cloudflare renews automatically, so the
+  expiry warning rarely adds value. The DNS answer for a proxied host name
+  also returns Cloudflare's own IP addresses, which can change - leave out
+  `expected_record_values` there so the check only verifies that the name
+  resolves.
+- The `tls` check only works for implicit TLS (TLS from the first byte), such
+  as ports 443, 465, 993, and 995. A mail port that upgrades with STARTTLS,
+  such as 587, needs MMWatchdog's `smtp` check instead and isn't covered here.
 
 ## What it adds and what it costs
 
-It costs $0. It adds no server, no package, no container, and no role.
+This recipe costs $0 and adds no server, package, container, or role.
 
 It adds:
 
-- One file, `mmwatchdog_checks/custom_domain_tls.yml`, with one check group,
-  `custom_domain_tls`. Each endpoint you list gets one `tls` check, and one
-  `dns` check when you give it a `check_dns_record_type`.
-- One entry, `custom_domain_tls.yml`, in `mmwatchdog_check_files`: in the
-  `util_server` group of `inventories/servers.yml` on the Stack (the checks
-  run on `util01`), and in `mmx_project_settings.yml` on Solo (the checks run
-  on `solo01`).
+- One file, `mmwatchdog_checks/custom_domain_tls.yml`, defining one check
+  group, `custom_domain_tls`. Each listed endpoint gets a `tls` check, plus a
+  `dns` check whenever you set `check_dns_record_type`.
+- One entry, `custom_domain_tls.yml`, in `mmwatchdog_check_files`: inside the
+  `util_server` group of `inventories/servers.yml` on the Stack (running on
+  `util01`), or in `mmx_project_settings.yml` on Solo (running on `solo01`).
 - Settings under `custom.domain_tls:` in `mmx_project_settings.yml`.
 
-The ongoing work is small. Edit the endpoint list when you add or remove a
-public name, and run `every_server` (Stack) or `solo_server` (Solo) to apply
-the change. A `warn` for a certificate means: renew it.
+Ongoing work is minimal: update the endpoint list when you add or remove a
+public host name, then run `every_server` (Stack) or `solo_server` (Solo). If
+a certificate check warns, renew the certificate.
 
 ## Data, security, and backups
 
-The recipe is stateless. It stores no data of its own, so it needs no backup
-and no restore proof. MMWatchdog keeps its normal check readings, as it does
-for every check.
+This recipe is stateless and stores no data of its own, so it needs no backup
+or restore drill. MMWatchdog stores its normal check readings just as it does
+for every other check.
 
-- **Network:** each run makes outgoing connections only: one TLS handshake
-  per endpoint, which sends nothing else, and one DNS question per `dns`
-  check to `dns_server`. The recipe opens no port, so it adds no firewall rule
-  and no WireGuard connection.
+- **Network:** each run makes outgoing connections only - one TLS handshake
+  per endpoint (sending no application data) and one DNS query per `dns` check
+  to `dns_server`. Because this recipe opens no inbound port, it needs no
+  firewall rule and no WireGuard change.
 - **Secrets:** none. The checks need no token, key, or password.
 - **Verification is never skipped.** The `tls` check trusts the system's
-  certificate authorities. A server with a private certificate authority is
+  certificate authorities; servers using a private certificate authority are
   outside this recipe.
-- **Check group name:** `custom_domain_tls`. It uses underscores only and
-  matches `^[a-z0-9_]+$`, so on the Stack the triage agent can run
+- **Check group name:** `custom_domain_tls`. Because it uses underscores only
+  and matches `^[a-z0-9_]+$`, the Stack's triage agent can run
   `sudo mmwatchdog check-now custom_domain_tls --count-as-scheduled-run`.
-- **Alerts:** every check has `alert_severity: warn`. A warn wakes nobody. On
-  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
-  warning, then sends it to the team's contact methods. A certificate that
-  expires in 14 days is no reason to wake someone.
+- **Alerts:** every check uses `alert_severity: warn`, so nothing wakes anyone
+  up. On the Stack, MMHotline gives the triage agent 15 minutes to handle a
+  warning before notifying the team's contact methods. A certificate expiring
+  in 14 days doesn't warrant a middle-of-the-night page.
 
 ## Apply steps
 
-The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-systems desk update (`ssh desk01-update`) watches. The coding agent does not
-need to stop for any of them.
+This recipe doesn't touch any vault key, `sudoers`, `ssh/`, or file watched by
+the Stack's systems desk update (`ssh desk01-update`), so the coding agent
+doesn't need to stop for any of them.
 
 Use `example.com` names below. The coding agent adapts these values to the
 team's system:
@@ -147,7 +143,7 @@ Each endpoint has these fields:
 | `name` | Lowercase letters, digits, and underscores only. It starts the check names, such as `shop_https_certificate_does_not_expire_soon`. Unique in the list. Keep it short: an alert title holds at most 120 characters, and MMWatchdog shortens a longer one. |
 | `host` | The host name to check. The certificate must be valid for it. |
 | `port` | The port that speaks TLS from its first byte, such as `443`. |
-| `check_dns_record_type` | Optional. `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, or `SRV`. Without it, the endpoint gets no `dns` check. The DNS question is for `host`. `PTR` is not on the list: a `PTR` question needs an IP address, not a host name. `CNAME` fails for a host name behind the Cloudflare proxy, because Cloudflare answers a proxied name with `A` and `AAAA` records and hides the `CNAME`. Use `A` or `AAAA` there. |
+| `check_dns_record_type` | Optional. `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, or `SRV`. Without it, the endpoint gets no `dns` check. Queries `host`. `PTR` isn't supported because it takes an IP address, not a host name. `CNAME` fails for a host name behind the Cloudflare proxy because Cloudflare answers a proxied name with `A` and `AAAA` records and hides the `CNAME`; use `A` or `AAAA` there. |
 | `expected_record_values` | Optional, with `check_dns_record_type`. The answer must hold exactly these values, in any order. Without it, any answer with at least one record passes. |
 
 **2. Create `mmwatchdog_checks/custom_domain_tls.yml`.** MMX renders this
@@ -278,28 +274,33 @@ report a message like `TLS certificate is valid`, with a
 (1,209,600 seconds). For the `dns` check, it must report the answer, such as
 `the A record of shop.example.com at the DNS server 1.1.1.1:53 is ...`.
 
-To see the warning work, you may set `warn_before_expiry` to a time longer than
-the certificate's life, such as `3650d`. Apply it, run `check-now`, and the
-`tls` check fails with `TLS certificate expires at ...`. Then set it back.
+To test the warning itself, temporarily set `warn_before_expiry` longer than
+the certificate's remaining lifetime (for example, `3650d`), apply the change,
+and run `check-now`; the `tls` check should fail with
+`TLS certificate expires at ...`. Set it back afterward.
 
 ## Clean removal
 
-Take these steps in one commit, so the system is the same as before:
+Take these steps in one commit so the system returns to its previous state:
 
-1. Remove `custom_domain_tls.yml` from `mmwatchdog_check_files`, and keep the
+1. Remove `custom_domain_tls.yml` from `mmwatchdog_check_files`, keeping the
    other entries: in the `util_server` group of `inventories/servers.yml`
    (Stack), or in `mmx_project_settings.yml` (Solo).
 2. Delete `mmwatchdog_checks/custom_domain_tls.yml` and
    `custom_recipes/domain-and-tls-expiry.md`.
 3. Remove only the `domain_tls:` key from `custom:` in
-   `mmx_project_settings.yml`. Leave every other custom setting in place.
-   Leave `custom: {}` only when no other custom settings remain.
+   `mmx_project_settings.yml`. Leave every other custom setting in place, and
+   leave `custom: {}` only when no other custom settings remain.
 4. Remove the `domain-and-tls-expiry` entry from `custom_extensions:` in the
    checklist file.
 5. Run `mmx validate`, then apply the commit with `every_server` (Stack) or
    `solo_server` (Solo).
 
-The run deletes `custom_domain_tls.yml` from both the candidate directory and
-the live `/etc/mmwatchdog/check_groups/`, because the file is no longer in
-`mmwatchdog_check_files`. MMWatchdog then stops the checks. The recipe kept
-no data, opened no port, and added no secret, so nothing else needs undoing.
+Because `custom_domain_tls.yml` is no longer listed in `mmwatchdog_check_files`,
+the run deletes it from both the candidate directory and
+`/etc/mmwatchdog/check_groups/`, and MMWatchdog stops the checks. Since the
+recipe stored no data, opened no port, and created no secret, there is nothing
+else to undo.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

@@ -13,58 +13,64 @@ vetted_method: live-checkpoint
 
 # Run Next.js with PostgreSQL
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
+This guide walks through adding a private customer portal built with Next.js,
+PostgreSQL, and private S3-compatible uploads alongside the apps already running
+on your Stack. Your existing apps keep their databases, ports, buckets, and
+image tags untouched.
 
-This guide adds a private customer portal as another app on an existing Stack
-system. The portal uses Next.js, PostgreSQL, and private S3-compatible uploads.
-Your existing apps keep their databases, ports, buckets, and image tags.
-
-The [copyable app](nextjs-prisma-pg/) includes
-working files, tests, a Containerfile, and staging data.
-The [test record](nextjs-prisma-pg/testing.md)
-separates isolated checks from the remaining live Stack checks.
+The [copyable app](nextjs-prisma-pg/) includes working source files, tests, a
+Containerfile, and staging fixtures. See the [test record](nextjs-prisma-pg/testing.md)
+for what passed in isolated tests versus what still needs verification on a live
+Stack.
 
 ## What changes from Vercel hosting
 
-The Stack runs persistent Node.js containers behind HTTPS. Route handlers use
-`runtime = 'nodejs'`. Vercel functions, Edge bindings, cron configuration, Blob,
-and managed database credentials do not move with exported frontend code.
-List each source service before migrating an incoming app. Move data, permissions,
-schedules, and jobs separately. Keep exactly one active queue during cutover.
+The Stack runs persistent Node.js containers behind HTTPS, so route handlers use
+`runtime = 'nodejs'`. Vercel functions, Edge bindings, cron configuration, Blob
+storage, and managed database credentials don't carry over when you export
+frontend code. Before migrating an existing app, list every service it depends
+on and plan to move data, permissions, schedules, and background jobs
+separately, keeping only one active job queue during cutover.
 
-The app uses `output: 'standalone'`. Next.js produces a small runtime directory.
-The packaging script also copies static assets and CLI files that tracing omits.
-The [Next.js output documentation](https://nextjs.org/docs/app/api-reference/config/next-config-js/output)
-describes the standalone layout.
+The app builds with `output: 'standalone'`, which tells Next.js to produce a
+compact runtime directory. Because Next.js tracing leaves out static assets and
+CLI scripts, the packaging script copies them in explicitly. See the
+[Next.js output documentation](https://nextjs.org/docs/app/api-reference/config/next-config-js/output)
+for the standalone layout.
 
-The Stack gives Node one multi-host database URL. Plain `pg` cannot read the
-server list. The app copies the Stack's `pg_with_multiple_database_servers.mjs`
-unchanged. Every pool uses that helper. Prisma is an alternative, but this
-example deliberately uses `pg` for connection-level discovery.
+The Stack passes Node a single multi-host `DATABASE_URL`, which plain `pg`
+doesn't know how to parse. To handle primary discovery, this app copies the
+Stack's `pg_with_multiple_database_servers.mjs` helper unchanged and routes
+every connection pool through it. You can use Prisma instead, though this
+example sticks with `pg` to keep connection-level discovery explicit.
 
-`WEB_CONCURRENCY` forks Node workers through `scripts/web.mjs`. Each worker has
-four database connections. Next.js drains requests before returning signal exit
-codes 143 or 130. The launcher converts the requested clean shutdown into exit 0.
+`WEB_CONCURRENCY` controls how many Node workers `scripts/web.mjs` forks, with
+four database connections per worker by default. On shutdown, Next.js drains
+active requests and exits with signal code 143 or 130, which the launcher
+translates into a clean exit 0.
 
-Private API responses bypass caches. Sessions live in PostgreSQL, so requests
-can move between app servers. No session depends on process memory.
-No private data appears in the static home page.
+Private API responses bypass caches, and the static home page contains no
+private data. Sessions live in PostgreSQL rather than process memory, so
+requests can land on any app server without losing login state.
 
-This example uses no Server Actions, ISR, image optimizer, or private RSC pages.
-An incoming app using those features needs separate multi-instance checks.
-The multi-host helper accepts only `target_session_attrs` and `connect_timeout` in `DATABASE_URL` and rejects any other setting, such as `sslmode`, with an error. The Stack's URL already has the right form.
-The app writes no files outside `/tmp`, so it needs no `writable_temporary_directories` entry under the Stack's read-only container file system.
-Use one image across app servers. Follow the
+This example doesn't use Server Actions, ISR, the image optimizer, or private
+RSC pages; if your app does, run separate multi-instance checks for them. Keep
+two Stack constraints in mind as well: the multi-host helper accepts only
+`target_session_attrs` and `connect_timeout` in `DATABASE_URL` (rejecting extra
+parameters like `sslmode` with an error, which matches the URL format the Stack
+generates), and the app writes nothing outside `/tmp`, so it needs no
+`writable_temporary_directories` entry under the Stack's read-only container
+filesystem. Run the same image on every app server, follow the
 [Next.js self-hosting guide](https://nextjs.org/docs/app/guides/self-hosting)
-for shared caches, action encryption keys, and version skew when those features apply.
-Never put secrets in `NEXT_PUBLIC_` variables. Public variables are embedded at build time.
+for shared caches, action encryption keys, and version skew where those apply,
+and never put secrets in `NEXT_PUBLIC_` variables since Next.js embeds them at
+build time.
 
 ## Prepare the app
 
-Copy `frameworks/nextjs-prisma-pg/` into your own app repository.
-Use Node 24 on your Linux build or integration host.
-Run commands from the copied app directory:
+Copy `frameworks/nextjs-prisma-pg/` into your own app repository, then run these
+commands from the copied app directory using Node 24 on a Linux build or
+integration host:
 
 ```sh
 export npm_config_cache="${TMPDIR:-/tmp}/nextjs-portal-npm"
@@ -74,29 +80,29 @@ npm test
 npm run build
 ```
 
-The build needs no database, bucket credentials, or app secrets.
-Keep the lockfile. Build on the target architecture before publishing an image.
+The build needs no database, bucket credentials, or app secrets. Keep the
+lockfile, and build on the target CPU architecture before publishing an image.
 
-Supply settings through your protected process environment or secret store:
+Supply runtime settings through your protected process environment or secret store:
 
 | Variable | Value or purpose |
 | --- | --- |
 | `DATABASE_URL` | `postgresql://nextjs_portal:PASSWORD@db01:5432,db02:5432/nextjs_portal?target_session_attrs=read-write&connect_timeout=3` |
 | `APP_ORIGIN` | Exact HTTPS origin, such as `https://portal.example.com`, without a trailing slash |
-| `PORT` | The assigned web port, such as `8005` |
+| `PORT` | Assigned web port, such as `8005` |
 | `WEB_CONCURRENCY` | Positive Node worker count, supplied by the Stack |
 | `R2_ENDPOINT` | `https://ACCOUNT_ID.r2.cloudflarestorage.com` |
 | `R2_BUCKET` | Existing private bucket assigned to this app and environment |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Credentials restricted to that bucket |
 | `APP_ENV` | `development` or `staging` when running the synthetic seed |
-| `FIXTURE_PASSWORD` | Runtime seed/check password of 12 to 72 bytes |
+| `FIXTURE_PASSWORD` | Runtime seed and check password, 12 to 72 bytes |
 
-HTTP reads use the primary. The administrative replica report uses `DATABASE_READ_URL`.
-Immediate session and record reads must see recent writes.
-`BIND_ADDRESS` optionally selects the listener address. The default is `0.0.0.0`.
-The Stack firewall keeps web ports private.
+HTTP reads go to the primary so session and record reads immediately see recent
+writes, while the administrative replica report uses `DATABASE_READ_URL`. You
+can set `BIND_ADDRESS` to pick a listener address (default `0.0.0.0`); the Stack
+firewall keeps web ports private.
 
-Run migrations before starting web and job processes:
+Run migrations before starting the web and job processes:
 
 ```sh
 npm run migrate
@@ -109,68 +115,72 @@ In a separate terminal with the same environment, start the job worker:
 npm run jobs
 ```
 
-Open the HTTPS origin. Register an account, save a record, upload a file, and
-request a report. Click **Refresh reports** to read completed output.
-Cookies require HTTPS. A browser on plain HTTP cannot retain the login cookie.
-The API tests send cookies explicitly to private HTTP ports.
+Open the HTTPS origin to register an account, save a record, upload a file, and
+request a report, then click **Refresh reports** to read the completed output.
+Because login cookies carry the `Secure` attribute, a browser on plain HTTP
+won't keep them; the API tests send cookies explicitly to private HTTP ports.
 
 ## Prove the isolated services
 
-Use a new, empty PostgreSQL 17 database and an existing private test bucket.
-Use synthetic data only. Supply the settings above, including `APP_ENV=staging`.
-Select two unused ports through `TEST_WEB_PORTS`, for example `8031,8032`.
+Start with a new, empty PostgreSQL 17 database and an existing private test
+bucket, using synthetic data only. Export the settings above (including
+`APP_ENV=staging`) and pick two unused ports for `TEST_WEB_PORTS`, such as
+`8031,8032`:
 
 ```sh
 export TEST_WEB_PORTS=8031,8032
 node tests/services.mjs
 ```
 
-The check builds on `npm run build`. The check starts two clustered web processes
-and its own workers. The check retains synthetic data for restore inspection.
-Never reuse an existing customer database. The check requires no existing accounts
-table and intentionally exercises migration 0002 against the title-only schema.
+This check runs against your `npm run build` output, starts two clustered web
+processes alongside its own workers, and leaves the synthetic data in place for
+restore inspection. Never point it at an existing customer database: it expects
+no `accounts` table yet and intentionally tests migration 0002 against the
+earlier title-only schema.
 
-To simulate database reconnection, set `TEST_DATABASE_RESTART_ARGV` before running
-the check. The value is a JSON command array. For an assigned Debian test guest:
+To simulate a database reconnection, set `TEST_DATABASE_RESTART_ARGV` to a JSON
+command array before running the check. Inside an assigned Debian test guest:
 
 ```sh
 export TEST_DATABASE_RESTART_ARGV='["pg_ctlcluster","17","main","restart"]'
 node tests/services.mjs
 ```
 
-Run that command only where you own the database service and every dependent app.
-The restart command also requires permission to manage PostgreSQL, such as root
-inside your assigned test guest. Do not grant the app database role server privileges.
-A database restart is not a primary promotion. The live switch remains a separate check.
-The script prints named passes and `SERVICE_RESULTS` without passwords or cookies.
-An assertion failure exits nonzero and stops the script's child processes.
+Run that restart test only where you own the database service and every app
+using it. The command needs permission to manage PostgreSQL (such as `root`
+inside your test guest), so don't grant server privileges to the app's database
+role. Keep in mind that restarting Postgres isn't the same as promoting a
+standby, so the live primary switch remains a separate check. On success, the
+script prints named passes and `SERVICE_RESULTS` without leaking passwords or
+cookies; any assertion failure exits nonzero and stops all child processes.
 
 ## Build the image
 
-The image runs as the unprivileged `node` user. The image uses a pinned Node 24
-base and includes the standalone output. Supply your reviewed source commit:
+The container runs as the unprivileged `node` user on a pinned Node 24 base and
+packages the standalone build output. Build from your reviewed commit:
 
 ```sh
 podman build --build-arg RELEASE="$(git rev-parse HEAD)" \
   --tag ghcr.io/example/nextjs-portal:"$(git rev-parse HEAD)" .
 ```
 
-The image's default command is `node scripts/web.mjs`.
-Migration, job, and seed commands are `node scripts/manage.mjs migrate`,
-`node scripts/manage.mjs jobs`, and `node scripts/manage.mjs seed-test-data`.
-The image has no entrypoint that hides command overrides.
+The default command is `node scripts/web.mjs`, with no entrypoint blocking
+overrides, so the Stack can run `node scripts/manage.mjs migrate`,
+`node scripts/manage.mjs jobs`, and `node scripts/manage.mjs seed-test-data`
+against the same image.
 
-Publish the reviewed image to your registry. Verify the registry digest before
-changing a running system. A local build changes no server.
+Push the reviewed image to your registry and verify its digest before changing
+any running server. A local build changes nothing on the fleet.
 
 ## Prepare another app on a running Stack
 
-The coding agent performs this preparation in your systems repository.
-First inventory existing apps, used ports, databases, bucket ownership, and tags.
-Pick an unused app name, two ports, a database, and distinct staging/production buckets.
-The example uses `nextjs_portal` and ports 8005/8006. Replace colliding values.
+The coding agent makes these changes in your systems repository. Start by
+listing existing apps, used ports, databases, bucket ownership, and image tags,
+then pick an unused app name, two ports, a database name, and separate staging
+and production buckets. The example below uses `nextjs_portal` and ports
+8005/8006 - change any value that collides with an existing app.
 
-Add this entry under the existing `vars.apps` mapping in `mmx_project_settings.yml`:
+Add this entry under `vars.apps` in `mmx_project_settings.yml`:
 
 ```yaml
 nextjs_portal:
@@ -203,15 +213,21 @@ nextjs_portal:
       sql: select count(*) = 2 from schema_migrations where version in ('0001_portal.sql', '0002_record_descriptions.sql')
 ```
 
-`asset_directory` must be `/app/.next/static`. The Stack mounts the current and
-previous release's assets at that path. An old browser page can still fetch its
-JavaScript after a release switch. Do not point the asset setting at an empty directory.
+Keep `asset_directory` set to `/app/.next/static`. The Stack mounts both the
+current and previous release's assets there so open browser pages can still
+fetch their JavaScript bundles across a release switch. Never point this setting
+at an empty directory.
 
-Provision private buckets through your existing account procedure.
-The setup (`set-up-outside-services`) makes the vault keys `nextjs_portal_database_password` and `nextjs_portal_<VARIABLE>` for each name in `secrets_from_vault`, and with staging01 their `staging_` copies. Nobody adds them by hand. Keep secret values out of Git.
-Leave `R2_BUCKET` out of `env`: the Stack writes it from `production_uploads_r2_bucket`, and on staging01 from `staging_uploads_r2_bucket`, and `every_server` refuses `R2_BUCKET` in `env` or `staging_env`.
+Provision private buckets through your existing account procedure. Running
+`set-up-outside-services` creates the vault keys
+`nextjs_portal_database_password` and `nextjs_portal_<VARIABLE>` for every entry
+in `secrets_from_vault` (plus `staging_` copies when `staging01` exists), so
+nobody adds them by hand. Keep secret values out of Git, and leave `R2_BUCKET`
+out of `env`: the Stack populates it from `production_uploads_r2_bucket` (or
+`staging_uploads_r2_bucket` on `staging01`), and `every_server` refuses
+`R2_BUCKET` in `env` or `staging_env`.
 
-In `playbooks/every_server.yml`, preserve existing entries. Add the database
+In `playbooks/every_server.yml`, keep all existing entries and add the database
 password to production's database role input:
 
 ```yaml
@@ -242,35 +258,40 @@ nextjs_portal_R2_ACCESS_KEY_ID: "{{ .secrets.staging_nextjs_portal_R2_ACCESS_KEY
 nextjs_portal_R2_SECRET_ACCESS_KEY: "{{ .secrets.staging_nextjs_portal_R2_SECRET_ACCESS_KEY }}"
 ```
 
-`env:` holds production's plain settings. With staging01, `staging_env:` gives staging its own address, as above, and `staging_uploads_r2_bucket` its own bucket; `every_server` refuses staging01 without them.
+`env:` holds production's plain settings. When `staging01` is configured,
+`staging_env:` gives staging its own origin (as above) and
+`staging_uploads_r2_bucket` gives it its own bucket; `every_server` rejects
+`staging01` if either is missing.
 
-Extend `deployed_image_tags.staging`, `deployed_image_tags.production`,
-`public_host_names.staging`, and `public_host_names.production` in `inventories/servers.yml`.
-Each mapping needs a `nextjs_portal` entry. Use the reviewed image's full commit tag
-and your distinct public host names. Follow your initial setup's account steps
-to add tunnel routing and Access protection for staging. Preserve existing app routes.
+In `inventories/servers.yml`, add a `nextjs_portal` entry to
+`deployed_image_tags.staging`, `deployed_image_tags.production`,
+`public_host_names.staging`, and `public_host_names.production`, using the
+reviewed image's full commit tag and distinct public host names. Follow your
+initial setup's account steps to add tunnel routing and Cloudflare Access
+protection for staging while leaving existing app routes intact.
 
-Run `mmx validate` in the systems repository. Review the resulting changes and
-the app's checklist entries with the person before applying configuration.
-Use the existing `every_server` procedure to create the additional database,
-settings, and containers. Read MMX's result before continuing.
+Run `mmx validate` in the systems repository, then review the diff and checklist
+updates with the person before applying anything. Run the existing
+`every_server` procedure to create the database, settings, and containers, and
+check MMX's output before moving on.
 
-Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for staging,
-the production release and its approval setting, and rollback. The ordinary deploy command is:
+Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for
+staging, production releases (including the approval setting), and rollbacks.
+The standard deploy command is:
 
 ```sh
 ./server_management_scripts/run_mmx_on_util01 run deploy --var environment_name=staging
 ```
 
-That command deploys the selected environment's configured releases. Check every
-app's requested tag first. A shared environment must not contain another app's
-unapproved pending tag.
+That command deploys every configured release in the selected environment, so
+check every app's requested tag first to make sure another app doesn't have an
+unapproved pending tag waiting to go out.
 
 ## Seed and verify staging
 
-On the staging server only, run the seed in the tested image with staging's
-settings and secrets files. Supply `FIXTURE_PASSWORD` through the protected
-process environment. Replace `REVIEWED_COMMIT` with the deployed tag:
+On the staging server only, run the seed inside the tested image with staging's
+settings and secrets files. Pass `FIXTURE_PASSWORD` through the protected
+process environment, and replace `REVIEWED_COMMIT` with the deployed tag:
 
 ```sh
 podman run --rm --network host \
@@ -281,11 +302,12 @@ podman run --rm --network host \
   node scripts/manage.mjs seed-test-data
 ```
 
-Run the seed twice. Expect two fixture accounts, records, documents, and jobs.
-Workers can complete fixture jobs before inspection. Expect `record_count=1`
-plus LF before adding further records. Never run staging seeds against production.
+Run the seed twice to confirm idempotency; you should see two fixture accounts,
+records, documents, and jobs. Because workers may finish the fixture jobs before
+you inspect them, expect `record_count=1` followed by LF before adding more
+records. Never run staging seeds against production.
 
-Use the private app server addresses to verify sessions across two servers:
+Verify shared sessions across two app servers using their private addresses:
 
 ```sh
 python3 tests/check_portal.py \
@@ -293,121 +315,173 @@ python3 tests/check_portal.py \
   --origin https://portal.example.com
 ```
 
-Run from a machine that reaches those private addresses. Supply `FIXTURE_PASSWORD`
-through the environment. The check prints no cookies or passwords.
-Repeat login, record editing, upload, download, report, and logout in the public
-HTTPS browser. Confirm keyboard navigation and meaningful field labels.
+Run this from a host that can reach those private addresses, with
+`FIXTURE_PASSWORD` in the environment; the check prints no cookies or passwords.
+Then walk through login, record editing, file upload and download, report
+generation, and logout in a browser over public HTTPS, verifying keyboard
+navigation and clear field labels along the way.
 
 ## Switch, restore, and roll back
 
-Keep web and job processes running through `switch_database_primary`.
+Leave the web and job processes running while you run `switch_database_primary`.
 Follow `operating_procedures/test_a_nodejs_app_during_a_database_switchover.md`
-for the driver check. Also exercise this app's HTTP session, unique writes,
-file downloads, and jobs during switches in both directions.
-Record failed requests and time to the next successful write. Never blindly
-resubmit a failed mutation. Inspect saved data to resolve an uncertain result.
+for the driver check, and exercise HTTP sessions, unique writes, file downloads,
+and background jobs during switches in both directions. Record any failed
+requests and how long it takes for the next write to succeed. Never blindly
+retry a failed mutation - inspect the saved data first, because a commit can
+succeed even if the response is lost.
 
-Repeat HTTP, job, and switch checks through transaction-mode PgBouncer when enabled.
-The job queue holds row locks inside one transaction and uses no session lock.
-The migration command connects directly through the Stack's existing migration helper.
+When transaction-mode PgBouncer is enabled, repeat the HTTP, job, and switch
+checks through it. The job queue holds row locks inside a single transaction and
+needs no session lock, while the migration command connects directly through the
+Stack's migration helper.
 
-The first restore drill checks only `the_migrations_came_back`, before app data exists.
-After seeding, add fixture checks for accounts, ownership, documents, and job output.
-Record row values, session hashes, pending jobs, completed output, and object hashes
-before backup. Compare the restored database against that saved manifest.
-Restore object bytes to an isolated bucket, then download and compare every fixture.
-A Postgres restore cannot recover an S3 object.
+Before any app data exists, the first restore drill checks only
+`the_migrations_came_back`. After seeding, expand the drill to verify accounts,
+ownership, documents, and job output: save a manifest of row values, session
+hashes, pending jobs, completed output, and object hashes before the backup,
+then compare the restored database against it. Because a Postgres restore can't
+recover S3 objects, restore the uploaded bytes to an isolated bucket and
+download every fixture to verify them separately.
 
-An image rollback keeps the additive migrations. The title-only SQL shape must
-still work after migration 0002. Use the Stack's normal rollback procedure and
-verify every app server's actual release, rather than relying on inventory tags.
+Rolling back an image keeps any additive migrations in place, so the old
+title-only SQL queries must still work after migration 0002. Use the Stack's
+normal rollback procedure and verify the actual running release on every app
+server rather than trusting inventory tags alone.
 
 ## Set the database connection budget
 
-`DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 4.
-Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
-The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
-For standalone runs, pass the value through the process environment.
-Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
+`DATABASE_POOL_MAX_CONNECTIONS` caps the pool size per process (default 4). In
+the Stack app entry above, set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env`
+and `database_connections_per_worker_process: 2`. Because the Stack passes the
+same `env` to web, jobs, and migration containers, the job container also uses a
+two-connection cap. For standalone runs, pass the variable through the process
+environment, and set `WEB_CONCURRENCY=1` if you want a single web worker (each
+extra worker opens its own pool).
 
-On four eight-CPU servers, the default web concurrency and connection settings allow 144 connections, including jobs.
-A rolling release can raise that allowance to 272 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
-A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
-These figures are connection allowances, not measured request throughput.
+On four eight-CPU servers, the default concurrency and pool settings allow up to
+144 connections including jobs, and a rolling deploy can push that to 272 while
+old and new web processes overlap. On a single app server with a web cap of two
+and a jobs cap of two, steady-state usage stays at four connections at most,
+rising to six during a rolling release overlap. Add your other apps, migrations,
+and system connections before comparing against PostgreSQL's connection limit.
+Remember that these numbers are connection allowances, not measured request
+throughput.
 
 ## Production admission check
 
-A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved record.
-The app ran on one app server, with a web allowance of two PostgreSQL connections and a jobs allowance of one.
-Web and jobs used direct multi-host PostgreSQL URLs. Both synthetic seed passes completed against real private R2 storage.
-This admission check does not prove database switchover, silent-primary loss, replica reads, PgBouncer, browser release overlap, or memory sizing.
+A Stack deployment passed public health, fixture sign-in, record creation, and
+reading the saved record on one app server, with a web allowance of two
+PostgreSQL connections and a jobs allowance of one. Both web and jobs used
+direct multi-host PostgreSQL URLs, and both synthetic seed passes succeeded
+against real private R2 storage. This admission check doesn't cover database
+switchover, silent-primary loss, replica reads, PgBouncer, browser release
+overlap, or memory sizing.
 
 ## Replica aggregate and database disruptions
 
-Run the administrative report command inside the app container with the Stack's environment file:
+Run the administrative report inside the app container using the Stack's
+environment file:
 
 ```sh
 node scripts/replica_report.mjs
 ```
 
-The existing multi-host helper implements `prefer-standby`. node-postgres alone does not implement multi-host routing.
-The command prints `connection_purpose`, `database_server_address`, `is_replica`, and `record_count`.
-The `read` connection uses `DATABASE_READ_URL`. The `write` connection uses `DATABASE_URL`.
-The write connection reports the primary's role and count without changing data.
-A stale aggregate can use the replica. Account sessions, job reservations, and reads after a write keep the primary.
-The command is administrative because the aggregate includes all accounts.
-Do not expose the command as an unauthenticated HTTP endpoint.
+The multi-host helper implements `prefer-standby`, which `node-postgres` doesn't
+support on its own. The command prints `connection_purpose`,
+`database_server_address`, `is_replica`, and `record_count`: the `read`
+connection uses `DATABASE_READ_URL`, while the `write` connection uses
+`DATABASE_URL` to report the primary's role and count without modifying data.
+Stale aggregate reports can safely hit the replica, whereas account sessions,
+job reservations, and reads right after a write stay on the primary. Because the
+aggregate spans all accounts, treat this as an administrative command and never
+expose it as an unauthenticated HTTP endpoint.
 
-Remove `statement_timeout` and `idle_in_transaction_session_timeout` from node-postgres startup settings. Set statement and lock timeouts with `SET LOCAL` after `BEGIN`. Keep `query_timeout`, which bounds the client request.
+Drop `statement_timeout` and `idle_in_transaction_session_timeout` from
+`node-postgres` startup options (PgBouncer rejects them at login). Set statement
+and lock timeouts with `SET LOCAL` after `BEGIN`, and keep `query_timeout` to
+bound each client request.
 
-The shared two-server test on 2026-11-04 ran authenticated writes and reads every second, with queued jobs every five seconds.
-Planned switches to the second server and back recovered without restarting the example's web or job container.
-A silent database traffic drop promoted the standby in 29.64 seconds.
-The initial silent-loss test recovered automatically for ten examples while the old primary stayed isolated.
-Laravel required the connection timeout correction above.
-The failover keeper safely rejoined the returning database as a replica without a manual Postgres restart.
-The system procedure describes permanent replacement but lacks an explicit temporary-isolation return procedure.
+In the shared two-server disruption test on 2026-11-04 (authenticated reads and
+writes every second, plus queued jobs every five seconds), planned switches to
+the second server and back recovered without restarting either the web or job
+container. A simulated silent database traffic drop promoted the standby in
+29.64 seconds. In the initial silent-loss run across eleven framework examples,
+ten recovered automatically while the old primary stayed isolated (only the
+Laravel example needed a separate connection-timeout fix). Once connectivity
+returned, the failover keeper rejoined the old primary as a replica without a
+manual Postgres restart. Note that the system procedure covers permanent
+replacement rather than temporary-isolation return.
 
 ## Real R2 upload checks
 
-The production check on 2026-11-04 uploaded a 4,097-byte binary file and a 8 MiB binary file to real Cloudflare R2. Both authenticated downloads matched the original bytes and SHA-256.
-The larger file used this example's 8 MiB limit; it did not test a 20 MiB upload. The limit bounds buffered request memory.
+On 2026-11-04, the production check uploaded a 4,097-byte binary file and an
+8 MiB binary file to real Cloudflare R2, and both authenticated downloads
+matched the original bytes and SHA-256 checksums. The larger file hit this
+example's 8 MiB upload limit (set to bound buffered request memory), so a 20 MiB
+upload wasn't tested.
 
-The tested client was @aws-sdk/client-s3 3.1161.0. Keep the account-specific `R2_ENDPOINT`, region `auto`, and path-style addressing in `lib/storage.mjs`.
-The pinned client passed with its checksum defaults. No checksum-calculation override was needed in this run.
-The example proxies private downloads through its authenticated `/documents/{id}` route. It has no presigned-download route.
-These results cover the pinned client and settings, not every checksum algorithm or an untested SDK upgrade.
+The check ran against `@aws-sdk/client-s3` 3.1161.0 with the account-specific
+`R2_ENDPOINT`, region `auto`, and path-style addressing in `lib/storage.mjs`.
+Default checksum settings worked without overrides. Private downloads are
+proxied through the authenticated `/documents/{id}` route rather than presigned
+URLs. These results apply to the pinned SDK and settings, not to every checksum
+algorithm or an untested SDK upgrade.
 
-The completed live check passed replica reporting directly and through PgBouncer.
-The replica aggregate reached the standby. The writer connection reached the primary.
-Authenticated writes, reads, and background jobs passed through PgBouncer after switches in both directions.
-No web or job container restarted during the successful failover checks.
-All eleven examples recovered while the silently missing primary remained isolated.
-The recovery measurements include proxy health checks and client queues, not only driver reconnect time.
-The procedure's connection reading one day later remains pending.
+The full live check also passed replica reporting both directly and through
+PgBouncer, with the aggregate hitting the standby and the writer hitting the
+primary. Authenticated writes, reads, and background jobs continued through
+PgBouncer after switches in both directions, with no web or job container
+restarts. All eleven examples recovered while the unreachable primary stayed
+isolated. Keep in mind that recovery timings include proxy health checks and
+client queues, not just driver reconnect time; the procedure's follow-up
+connection check one day later remains pending.
 
 ## Browser release overlap and measured memory
 
-The old page saved a record after the real release without reloading, and an independent request read it back. Old JS/CSS URLs were also checked directly at the new origin for matching bytes and content types. Those origin checks passed.
-The fixture has one application page. Its in-page actions do not cover lazy navigation to an additional client route. Test such routes separately when the incoming application has them.
+After a real release, an open page from the previous build saved a record
+without reloading, and an independent request read it back. Direct origin checks
+also confirmed that old JS and CSS URLs still served matching bytes and content
+types. Because this fixture has only one page, its in-page checks don't cover
+lazy navigation to another client route - test those separately if your app uses
+them.
 
-The final production memory check on 2026-11-04 used one web worker and one jobs process on the same Debian 13 x86-64 server. It had 1,536 records when sampled. RSS means resident process memory; the numbers include master and worker processes. The warm-idle and observed-load peaks were:
+The final production memory check on 2026-11-04 ran one web worker and one jobs
+process on the same Debian 13 x86-64 server with 1,536 records in the database.
+RSS (resident process memory) includes master and worker processes:
 
 | Process group | Warm idle RSS, MiB | Observed load peak RSS, MiB |
 | --- | ---: | ---: |
 | Web | 159.5 | 256.3 |
 | Jobs | 85.0 | 85.1 |
 
-The sampler read each process group every 100 ms for about 18 seconds. The short load used four read clients and one client that queued twelve reports and uploaded two files at the application limit. The database-disruption workload and test-browser polling were stopped first. All measured processes ran on the same app server, with transaction-mode PgBouncer and the explicit connection limits above.
-For a conservative RAM planning model, reserve 747.0 MiB per app for two peak web generations and one jobs generation, including 25% growth room. With 1 GiB reserved for shared services and 10% of server RAM kept free, that gives 3 such apps in 4 GiB or 18 in 16 GiB. These are RAM-only projections at the measured worker/thread settings, not load-tested app counts. CPU, data growth, and PostgreSQL/PgBouncer capacity can require fewer apps. RSS can count shared pages twice, so this model is conservative. Do not substitute the Stack's CPU-count default for the explicit worker count used here.
+The sampler polled each process group every 100 ms for about 18 seconds while
+four read clients and one client queuing twelve reports and uploading two
+max-size files drove load (with disruption tests and browser polling turned
+off). All processes shared one app server behind transaction-mode PgBouncer with
+the connection limits above.
 
-For laptop test data, migrate against your local PostgreSQL database and local bucket, then run:
+For a conservative RAM budget, reserve 747.0 MiB per app - covering two peak web
+generations during a deploy plus one jobs process and 25% headroom. Setting
+aside 1 GiB for shared services and keeping 10% of server RAM free fits roughly
+3 apps like this in 4 GiB or 18 in 16 GiB. Treat these as RAM-only estimates at
+these exact worker settings, not load-tested limits: CPU, data growth, and
+PostgreSQL or PgBouncer capacity can tighten the ceiling, though RSS can also
+double-count shared pages. Don't swap in the Stack's default CPU-count worker
+setting without recalculating.
+
+For laptop test data, run migrations against your local PostgreSQL database and
+local bucket, then seed:
 
 ```sh
 APP_ENV=development npm run seed-test-data
 ```
 
-`npm run seed-test-data -- --accounts 200000` makes enough invented rows to show slow queries.
-The total defaults to two accounts. Larger totals add accounts and owned records without extra documents or reports.
-Production data stays on production servers. Add a missing data shape to the seed or a test.
+To generate enough synthetic rows to surface slow queries, pass a larger count
+such as `npm run seed-test-data -- --accounts 200000`. The default is two
+accounts; larger runs add accounts and owned records without extra documents or
+reports. Keep production data on production servers, and add any missing data
+shapes to the seed or tests instead.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

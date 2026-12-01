@@ -14,25 +14,22 @@ vetted_method: live-checkpoint
 
 # Watch Postgres background job queues
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one MMWatchdog check file with one check for each job queue
-you list. Each check counts the jobs that are due and waiting for a worker,
-and measures how long the oldest one has waited. It warns when either number
-passes its limit.
+This recipe adds an MMWatchdog check file with one check per job queue you
+configure. Each check counts jobs that are due and waiting for a worker,
+measures how long the oldest one has been waiting, and sends a warning when
+either number crosses your limit.
 
 ## When to use this (and when you don't need it)
 
-Many apps send email, build reports, and call other services from background
-jobs. The jobs wait in a queue until a worker runs them. When the workers
-stop, crash in a loop, or fall behind, nothing breaks on the web pages at
-first. Users just stop getting their emails, and nobody notices for hours.
+Many apps send email, build reports, and call external services from background
+jobs that wait in a queue until a worker picks them up. If workers stop,
+crash-loop, or fall behind, web pages keep loading normally at first - users
+just stop getting their emails, and nobody notices for hours.
 
-The core does not watch the queue itself. It starts each app's job container
-from `jobs_command`, and MMWatchdog records the container's CPU use, but no
-core check alerts when jobs stop moving. Use this recipe when your app keeps
-its job queue in Postgres with one of these libraries:
+The core doesn't monitor the queue itself. It runs each app's job container
+from `jobs_command` and tracks the container's CPU use, but no core check
+alerts when jobs stop moving. Use this recipe if your app keeps its job queue
+in Postgres with one of these libraries:
 
 | `adapter` | Library | Table it reads |
 | --- | --- | --- |
@@ -46,10 +43,9 @@ or when its queue lives outside Postgres, such as in Redis with Sidekiq or
 BullMQ. This recipe does not read those. You may also skip it while your jobs
 are few and nothing depends on them being on time.
 
-What the check counts as a **pending job**: a job that is due now and has not
-started. A job scheduled for tomorrow does not count until tomorrow. A job
-that is running, finished, or failed for good does not count. For each
-adapter:
+A **pending job** is one that is due now and hasn't started yet - jobs
+scheduled for tomorrow, running, finished, or permanently failed don't count.
+Here is what each adapter queries:
 
 - `solid_queue`: every row of `solid_queue_ready_executions`, plus each row of
   `solid_queue_scheduled_executions` whose `scheduled_at` has passed. A due
@@ -72,8 +68,8 @@ adapter:
 
 ## What it adds and what it costs
 
-It costs $0. It adds no server, no package, no container, and no change to
-Postgres.
+This recipe costs $0 and adds no server, package, container, or Postgres schema
+change.
 
 It adds:
 
@@ -106,10 +102,9 @@ normal Postgres backups.
   read. `PGOPTIONS` sets a `statement_timeout` of 10 seconds, so a check never
   runs for long, and the time zone `UTC`, so the libraries' UTC timestamps
   compare correctly.
-- **Replicas on the Stack.** The check runs on every database server. On a
-  standby replica it passes at once with "standby replica; skipped". On the
-  primary it counts. After a failover, the new primary's check takes over by
-  itself.
+- **Replicas on the Stack.** The check runs on every database server, skipping
+  standby replicas immediately with "standby replica; skipped" and querying
+  only the primary. After a failover, the new primary takes over automatically.
 - **Network:** none. The recipe opens no port and adds no firewall rule and no
   WireGuard connection.
 - **Check group name:** `custom_background_job_queue`. It uses underscores
@@ -124,9 +119,9 @@ normal Postgres backups.
 
 ## Apply steps
 
-The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-systems desk update (`ssh desk01-update`) watches, and changes no core file. The coding agent does not need
-to stop for any of them.
+This recipe touches no vault key, `sudoers`, `ssh/`, or core file, and nothing
+watched by the Stack's systems desk update (`ssh desk01-update`), so your
+coding agent doesn't need to pause for any of those.
 
 The coding agent adapts these values to the team's system:
 
@@ -419,8 +414,11 @@ Take these steps in one commit, so the system is the same as before:
 5. Run `mmx validate`, then apply the commit with `every_server` (Stack) or
    `solo_server` (Solo).
 
-The run deletes `custom_background_job_queue.yml` from both the candidate
-directory and the live `/etc/mmwatchdog/check_groups/`, because the file is no
-longer in `mmwatchdog_check_files`. MMWatchdog then stops the checks. The
-recipe changed no table, kept no data, opened no port, and added no secret, so
-nothing else needs undoing.
+Because the file is no longer in `mmwatchdog_check_files`, the run deletes
+`custom_background_job_queue.yml` from both the candidate directory and
+`/etc/mmwatchdog/check_groups/`, and MMWatchdog stops running the checks. The
+recipe changed no tables, kept no state, opened no ports, and added no secrets,
+so nothing else needs cleanup.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

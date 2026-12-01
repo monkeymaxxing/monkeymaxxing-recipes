@@ -13,65 +13,44 @@ vetted_method: script-tests
 
 # DigitalOcean
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 DigitalOcean calls a server a **Droplet** and a server type a **size**. Follow the shared
 [script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts),
 [enrollment contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#enroll-a-server-before-the-first-mmx-run),
-and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup): accounts in
-[chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md),
-servers in [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md).
+and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup) - accounts in
+[chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md)
+and servers in [chapter 6 (create your three production servers: app, database, and tools)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/06_create_your_three_production_servers.md).
 
 ## The provider's web console
 
-The person sees the servers in DigitalOcean's control panel, at the Droplets list:
+View and manage servers on the Droplets page in DigitalOcean's control panel:
 <https://cloud.digitalocean.com/droplets>.
 
 ## Credentials on the systems desk
 
-The person owns the provider token; the coding agent reaches the provider
-through the desk's API proxy, as
-[Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk)
-says.
+The account owner holds the provider token, and the coding agent calls the DigitalOcean API through the systems desk's local API proxy, as described in
+[Credentials on the systems desk](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#credentials-on-the-systems-desk).
 
-Set `systems_desk_provider_api_url: https://api.digitalocean.com/v2/` in `mmx_project_settings.yml`, including the trailing slash.
-The person types the token on the laptop with the laptop key command below, and you move it to
-the desk right after the bootstrap. To replace the token later, the person runs
-`ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path droplets`.
-A server listing uses `http://127.0.0.1:8081/droplets`.
+Set `systems_desk_provider_api_url: https://api.digitalocean.com/v2/` in `mmx_project_settings.yml`, including the trailing slash. The account owner enters the token on the laptop with the laptop key command below, and you move the token to the desk right after bootstrap. To rotate the token later, the owner runs `ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path droplets`. Listing servers through the proxy uses `http://127.0.0.1:8081/droplets`.
 
 ### The laptop key command
 
-The values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
+Use these values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
 
 - **Script:** `~/example-setup/enter-the-digitalocean-key`.
-- **Values:** one, the **personal access token** of "The person's token" below.
+- **Values:** one value - the **personal access token** from "The person's token" below.
 - **Shape:** `dop_v1_` followed by 64 hexadecimal characters.
-- **Read-only call:** `GET https://api.digitalocean.com/v2/droplets?per_page=1` with `Authorization: Bearer TOKEN`. HTTP 200 accepts the token.
+- **Read-only call:** `GET https://api.digitalocean.com/v2/droplets?per_page=1` with `Authorization: Bearer TOKEN` (HTTP 200 accepts the token).
 - **Key file line:** the token.
 
-
-The five provider scripts use `curl` and `jq` with the request function below, on the desk through the
-proxy and on `util01` with `util01`'s own token, so neither needs DigitalOcean's command-line tool `doctl`.
-Reason: the scripts then run unchanged in both places, and `curl` never repeats a create on its own
-(`doctl` retries a request whose answer was lost, which can create a second Droplet).
+The five provider scripts call the DigitalOcean API with `curl`, `jq`, and the request helper below - through the proxy on the systems desk and directly with `util01`'s token on `util01` - so neither machine needs DigitalOcean's `doctl` CLI. Using `curl` directly lets the exact same scripts run in both places and avoids automatic retries on create requests (`doctl` retries requests when a response is lost, which can create a duplicate Droplet).
 
 ### The person's token
 
-The person makes the token in DigitalOcean's control panel, **API**, **Generate New Token**, with
-**Custom Scopes**, no expiry, named `example_systems: alex's systems desk` with the person's desk account
-name in place of `alex`. Its scopes are `util01`'s list below, plus `ssh_key:create` and `ssh_key:delete`
-to register and remove keys, and `account:read` to read the account's Droplet limit. A token without
-`ssh_key:delete` cannot remove a key it registered (HTTP 403 on a real account). Keep this token off `util01`.
+Create this token in DigitalOcean's control panel under **API -> Generate New Token** with **Custom Scopes**, no expiry, and the name `example_systems: alex's systems desk` (replacing `alex` with the operator's desk account name). Grant every scope from `util01`'s table below, plus `ssh_key:create` and `ssh_key:delete` to register and remove keys and `account:read` to check the account's Droplet limit. Without `ssh_key:delete`, a token can't remove a key it registered (DigitalOcean returns HTTP 403). Keep this personal token off `util01`.
 
 ### util01's token
 
-`util01` creates, lists, powers off and deletes Droplets with its own token, which belongs to the account
-and not to a person: the weekly restore drill creates and deletes `restore01`, the daily leftover check
-lists the Droplets, and the triage agent's server replacements power a failed server off, create its
-replacement and delete the failed one. The person makes it the same way, named
-`example_systems: util01 creates and deletes servers`, with exactly these custom scopes:
+`util01` uses its own account-scoped token to create, list, power off, and delete Droplets during the weekly restore drill (`restore01`), the daily leftover-server check, and automated failed-server replacements by the triage agent. Create it the same way under the name `example_systems: util01 creates and deletes servers` with these exact custom scopes:
 
 | Scope | Why `util01` needs it |
 | --- | --- |
@@ -80,33 +59,15 @@ replacement and delete the failed one. The person makes it the same way, named
 | `droplet:update` | Power a server off (the `power_off` Droplet action) |
 | `droplet:delete` | Delete a server |
 | `ssh_key:read` | Find the SSH key the create names |
-| `regions:read`, `sizes:read`, `image:read`, `snapshot:read`, `actions:read`, `vpc:read` | DigitalOcean requires these beside `droplet:create`, `droplet:update` and `droplet:delete`; `sizes:read` also lets `read_the_monthly_price_at_the_provider` read a size's price |
+| `regions:read`, `sizes:read`, `image:read`, `snapshot:read`, `actions:read`, `vpc:read` | DigitalOcean requires these alongside `droplet:create`, `droplet:update`, and `droplet:delete`; `sizes:read` also lets `read_the_monthly_price_at_the_provider` read a size's price |
 
-Sources: DigitalOcean's [scopes](https://docs.digitalocean.com/reference/api/scopes/) list, its pages for
-[`droplet:create`](https://docs.digitalocean.com/reference/api/scopes/droplet/create/),
-[`droplet:update`](https://docs.digitalocean.com/reference/api/scopes/droplet/update/) and
-[`droplet:delete`](https://docs.digitalocean.com/reference/api/scopes/droplet/delete/), which name the
-required scopes beside each, and the [Droplet actions](https://docs.digitalocean.com/reference/api/reference/droplet-actions/)
-reference, which names `droplet:update` for `power_off` (checked 2026-11-12). These custom scopes are the
-smallest DigitalOcean offers: a scope covers every Droplet of the team, not one project, so keep other
-systems in another DigitalOcean team. `set-up-outside-services secrets` asks for the token at a hidden
-prompt and saves it in the vault as `util01_provider_api_token`; the scripts read it from
-`SERVER_PROVIDER_API_TOKEN`. `util01` needs no other setting and no program beyond Debian's `curl` and the
-Stack's `jq`.
+These requirements come from DigitalOcean's [scopes](https://docs.digitalocean.com/reference/api/scopes/) reference, its [`droplet:create`](https://docs.digitalocean.com/reference/api/scopes/droplet/create/), [`droplet:update`](https://docs.digitalocean.com/reference/api/scopes/droplet/update/), and [`droplet:delete`](https://docs.digitalocean.com/reference/api/scopes/droplet/delete/) scope pages, and the [Droplet actions](https://docs.digitalocean.com/reference/api/reference/droplet-actions/) reference (which requires `droplet:update` for `power_off`; checked 2026-11-12). They are the narrowest custom scopes DigitalOcean offers: scopes apply across every Droplet in the team rather than a single project, so keep unrelated systems in a separate DigitalOcean team. `set-up-outside-services secrets` prompts for the token without echoing it and stores it in the vault as `util01_provider_api_token`; the scripts read it from `SERVER_PROVIDER_API_TOKEN`, requiring no other settings or packages beyond Debian's `curl` and the Stack's `jq`.
 
-A token made before this Stack version, for the restore drill only, lacks `droplet:update`, so
-`replace_failed_servers` cannot power a failed server off with it. To widen it, the person makes a new
-token with the list above, runs `set-up-outside-services secrets --replace util01_provider_api_token`, the
-coding agent runs `every_server`, and the person deletes the old token on the **API** page. The same steps
-replace the token after a leak. When a person leaves, the person who stays deletes the leaving person's
-token by its name; `util01`'s token keeps working.
+Tokens created under older Stack versions for the restore drill alone lack `droplet:update`, so `replace_failed_servers` can't power off a failed server with them. To upgrade or rotate the token after a leak, create a new token with the scopes above, run `set-up-outside-services secrets --replace util01_provider_api_token`, have the coding agent run `every_server`, and delete the old token on the **API** page. When a team member leaves, delete their named personal token; `util01`'s token keeps working unaffected.
 
 ## The provider scripts' request function
 
-Put the function, with the value above it, at the top of each script, after `#!/bin/bash` and
-`set -euo pipefail`. It goes through the API proxy where `SERVER_PROVIDER_API_TOKEN` is empty (the
-coding agent's runs through a systems desk) and sends the token itself where it is set (`util01`'s jobs, and the person's own
-terminal during the first desk's bootstrap). It works in Debian's `bash` and in macOS's `bash` 3.2.
+Place `digitalocean_api_address` and both helper functions at the top of each script right after `#!/bin/bash` and `set -euo pipefail`. When `SERVER_PROVIDER_API_TOKEN` is empty (coding agent runs on the systems desk), requests go through the local API proxy; when it is set (`util01` jobs and the owner's terminal during initial desk bootstrap), the function sends the bearer token directly. Both functions work in Debian's `bash` and macOS's `bash` 3.2.
 
 ```bash
 digitalocean_api_address=https://api.digitalocean.com/v2/   # systems_desk_provider_api_url
@@ -158,14 +119,11 @@ digitalocean_list() {
 }
 ```
 
-The time limits are 10 seconds to connect and 120 seconds for an answer, which a create answers well
-within. The function withholds an error's body because an error can repeat the request's `user_data`.
-Never pass the token or first-boot data as command-line arguments.
+Requests time out after 10 seconds to connect and 120 seconds total, which is well above normal Droplet creation times. On non-2xx responses, the helper withholds the response body because DigitalOcean error responses can echo back `user_data`. Never pass the API token or first-boot data as command-line arguments.
 
 ## The five provider scripts
 
-Each script is `#!/bin/bash`, `set -euo pipefail`, the value and the functions above, then its own part
-below, in `server_management_scripts/` under the contract's names.
+Place each script under `server_management_scripts/` using the contract's filename, starting with `#!/bin/bash`, `set -euo pipefail`, and the address and helper functions above, followed by its body below.
 
 `list_the_servers_at_the_provider`:
 
@@ -315,24 +273,9 @@ echo "server $server_id is not stopped after 5 minutes" >&2
 exit 1
 ```
 
-The list script's `power_state` is `running` for a Droplet's `status` `active` and `stopped` for `off`;
-`new` and `archive` pass through as they are. IDs are DigitalOcean's numeric Droplet IDs, as strings.
-Names can repeat at DigitalOcean, so every lifecycle action uses the ID, and the create, which has no
-ownership label, records the account's Droplet IDs before the POST: when the POST's answer is lost or
-refused, it looks once more after 30 seconds and accepts only exactly one new ID with the exact name;
-otherwise it stops without a retry. Reason: another POST could duplicate an accepted create. DigitalOcean's
-exact answer for a size a region has run out of is not verified, so the script retries no error as a
-capacity refusal. The create sends the rendered first-boot file as `user_data`, as it is (at most 64 KiB),
-with `ipv6`, without DigitalOcean's monitoring agent and without the Droplet Agent: the Stack supplies its
-own monitoring and uses the Recovery Console below.
+The list script maps Droplet `status` values `active` to `running` and `off` to `stopped`, passing `new` and `archive` through unchanged, and formats DigitalOcean's numeric Droplet IDs as strings. Because DigitalOcean allows duplicate Droplet names, every lifecycle action operates on IDs. Because a create call takes no ownership label, `create_a_server_at_the_provider` snapshots existing Droplet IDs before sending the `POST`: if the response is lost or fails, it waits 30 seconds, re-lists Droplets, and accepts the result only if exactly one new Droplet has the expected name - otherwise it exits without retrying so it can't create a duplicate server. DigitalOcean's exact error payload for regional capacity exhaustion isn't verified, so the script doesn't auto-retry any error. Create sends the rendered first-boot file verbatim as `user_data` (up to 64 KiB) with `ipv6` enabled, and leaves DigitalOcean's monitoring and Droplet Agent disabled because the Stack supplies its own monitoring and uses the Recovery Console below.
 
-The four scripts above, with `util01`'s path (a shell with `SERVER_PROVIDER_API_TOKEN` set), created an
-`s-1vcpu-512mb-10gb` Droplet in `ams3` with first-boot data in 38 seconds (root SSH with the named key and
-the first-boot data worked 15 seconds later), powered it off in 12 seconds and deleted it in 12 seconds,
-on a real account (2026-11-12). A token without `droplet:update` was refused the power-off with HTTP 403.
-The Stack's tests (`tests/digitalocean_provider_scripts_test.py`) run these blocks, with each `bash` on the
-test machine, against a stand-in for DigitalOcean's API, through the proxy and with the token, including a
-create whose answer is lost and a listing of more than one page.
+On a real DigitalOcean account (2026-11-12), these four scripts - run via `util01`'s path with `SERVER_PROVIDER_API_TOKEN` set - created an `s-1vcpu-512mb-10gb` Droplet in `ams3` with first-boot data in 38 seconds (with root SSH and first-boot data ready 15 seconds later), powered it off in 12 seconds, and deleted it in 12 seconds. A token lacking `droplet:update` received HTTP 403 on power-off. The Stack's script test suite (`tests/digitalocean_provider_scripts_test.py`) runs these blocks under every `bash` on the test host against a fake DigitalOcean API, covering both proxy and direct-token paths, lost create responses, and multi-page listings.
 
 `read_the_monthly_price_at_the_provider`:
 
@@ -353,66 +296,29 @@ echo "DigitalOcean's monthly price, without the tax it adds in some countries; i
 jq --arg l "$location" '{server_type: .slug, location: $l, monthly_price: (.price_monthly | tostring), currency: "USD"}' <<< "$size"
 ```
 
-The price script reads `price_monthly` of the size, in US dollars, the same number the
-[Prices](#region-size-and-image) paragraph below shows the person: DigitalOcean charges the hourly price
-until it reaches the monthly price within a month, and a Basic size includes its public IPv4 address.
-DigitalOcean's sizes cost the same in every region, so the region only has to offer the size.
+The price script reads `price_monthly` in US dollars - the same figure shown in the [Prices](#region-size-and-image) note below. DigitalOcean bills hourly up to the monthly cap within a billing month, Basic sizes include their public IPv4 address, and pricing is uniform across regions as long as the region offers the size.
 
 ## Region, size, and image
 
-Select the official [`debian-13-x64` image](https://docs.digitalocean.com/products/droplets/details/images/)
-(`server_image: debian-13-x64`; the create sends the slug, which follows image refreshes). DigitalOcean's
-Debian 13 image includes cloud-init and installs the selected SSH keys for `root`. Use x86-64 sizes,
-because the Stack's server binaries and container images are x86-64, also with an ARM systems desk.
+Use the official [`debian-13-x64` image](https://docs.digitalocean.com/products/droplets/details/images/) (`server_image: debian-13-x64`; passing the slug tracks image refreshes). DigitalOcean's Debian 13 image includes `cloud-init` and installs the chosen SSH keys for `root`. Always choose x86-64 sizes because the Stack's server binaries and container images target x86-64, even if your systems desk is ARM.
 
-**Stock:** no public route; DigitalOcean's API needs the key. With the key, before any order,
-`GET sizes?per_page=200` gives each size's `available` and the `regions` that sell it now, and
-`GET regions` each region's `available`: on the laptop with the key file in chapter 3, and through
-`http://127.0.0.1:8081/` on the desk. Chapter 3 reads it, for the desk and every server of the plan, before its one price screen, as
-[the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once) says.
-Use the full region slug, such as `ams3`. Basic `s-2vcpu-4gb` for `app001` and the
-other ordinary roles meets the shared setup's minimums; `s-4vcpu-8gb` is the price screen's bigger option for
-a heavier app.
+**Stock:** DigitalOcean has no unauthenticated stock endpoint; checking availability requires the API key. Before creating servers, query `GET sizes?per_page=200` for each size's `available` flag and `regions` list, and `GET regions` for each region's `available` flag (using the laptop key file in chapter 3, or `http://127.0.0.1:8081/` on the systems desk). Chapter 3 checks stock for the desk and every planned server before presenting the single price approval screen, as described in [the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once). Always use full region slugs such as `ams3`. Basic `s-2vcpu-4gb` meets the shared setup minimums for `app001` and other standard roles, and `s-4vcpu-8gb` is the larger price-screen option for heavier apps.
 
-**Prices.** `curl -sS 'http://127.0.0.1:8081/sizes?per_page=200' | jq '.sizes[] | select(.slug == "s-2vcpu-4gb") | {slug, price_monthly, price_hourly, disk, regions}'`
-gives each size's `price_monthly` and `price_hourly` in US dollars, without the tax DigitalOcean adds in
-some countries; the hourly price stops at the monthly price within a month. A Basic size (`s-...`)
-includes its public IPv4 address and its outbound transfer allowance
-([prices](https://www.digitalocean.com/pricing/droplets), checked 2026-11-12: the API answered `4` and
-`0.00595` for `s-1vcpu-512mb-10gb`, the page's $4.00 a month and $0.00595 an hour). Compare disk sizes and [current prices](https://www.digitalocean.com/pricing/droplets)
-before choosing, because equal-memory plans can have different disks.
+**Prices:** Run `curl -sS 'http://127.0.0.1:8081/sizes?per_page=200' | jq '.sizes[] | select(.slug == "s-2vcpu-4gb") | {slug, price_monthly, price_hourly, disk, regions}'` to inspect `price_monthly` and `price_hourly` in US dollars before any regional tax (hourly billing caps at `price_monthly` per month). Basic sizes (`s-...`) include a public IPv4 address and outbound transfer allowance ([prices](https://www.digitalocean.com/pricing/droplets), verified 2026-11-12: the API returned `4` and `0.00595` for `s-1vcpu-512mb-10gb`, matching the page's $4.00/month and $0.00595/hour). Compare disk sizes alongside [current prices](https://www.digitalocean.com/pricing/droplets) before picking a plan, since plans with equal RAM can have different disks.
 
-Check `GET http://127.0.0.1:8081/account` for `status` `active` and `droplet_limit`, because new accounts
-have account-specific limits. Allow a temporary slot for the restore drill and another for a replacement.
-DigitalOcean [blocks SMTP ports 25, 465 and 587](https://docs.digitalocean.com/products/droplets/details/limits/):
-send app email through an email service's HTTPS API.
+Check `GET http://127.0.0.1:8081/account` for `status: "active"` and `droplet_limit`, because new accounts have account-specific caps; leave headroom for a temporary restore-drill server and a replacement server. DigitalOcean [blocks SMTP ports 25, 465, and 587](https://docs.digitalocean.com/products/droplets/details/limits/), so send application email through an email provider's HTTPS API.
 
 ## Network
 
-DigitalOcean automatically creates a regional default VPC with the first Droplet when no VPC exists. A VPC
-is DigitalOcean's private network, separate from WireGuard; the automatic default needs no `vpc:create`.
-Check an existing [default VPC](https://docs.digitalocean.com/products/networking/vpc/how-to/set-default-vpc/)
-before the first create, and after it read the Droplet's `vpc_uuid` and `GET /vpcs/UUID` for its
-`ip_range`. If that range overlaps `10.20.0.0/16`, or the team's chosen WireGuard range, stop and report the
-overlap before creating more servers, and resolve the address plan through
-[chapter 3 (make your server account and your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md).
-Reason: a provider subnet overlapping WireGuard sends private traffic to the wrong interface.
+When no VPC exists in a region, DigitalOcean automatically creates a default VPC with your first Droplet (this is DigitalOcean's private network, separate from WireGuard, and needs no `vpc:create` scope). Check any existing [default VPC](https://docs.digitalocean.com/products/networking/vpc/how-to/set-default-vpc/) before your first create, and afterward read the Droplet's `vpc_uuid` and `GET /vpcs/UUID` to inspect its `ip_range`. If that range overlaps `10.20.0.0/16` or your chosen WireGuard subnet, stop before creating more servers and resolve the address plan in [chapter 3 (make your server account and your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md) - an overlapping provider subnet routes private traffic to the wrong interface.
 
-Attach no Cloud Firewall: UFW enforces the Stack's firewall.
+Don't attach a DigitalOcean Cloud Firewall; UFW enforces the Stack's firewall on each server.
 
-Handle DigitalOcean's metadata-reading services in `roles/every_server/main.yml` before the first reboot.
-Keep the metadata HTTP block, including `169.254.169.254`. When the team uses no VPC peering, stop, disable
-and mask `vpc-peering.service`: the provider's
-[route-injection service](https://docs.digitalocean.com/products/networking/vpc/how-to/update-peering-routes/)
-queries metadata and fails after the block. If the unit is a regular file under `/etc/systemd/system`,
-remove the stopped unit before masking, because systemd cannot replace a regular local unit with a mask.
-Preserve the VPC interface and routes. Inspect `droplet-agent.service` and `do-agent.service`, if present,
-for metadata dependencies. Reboot and check failed units as well as private access, because first-boot
-success misses the peering service's failure.
+Disable DigitalOcean's metadata-dependent services in `roles/every_server/main.yml` before the first reboot while keeping the Stack's HTTP metadata block (including `169.254.169.254`). If you aren't using VPC peering, stop, disable, and mask `vpc-peering.service`, because DigitalOcean's [route-injection service](https://docs.digitalocean.com/products/networking/vpc/how-to/update-peering-routes/) queries metadata and fails once metadata is blocked. If the unit is a regular file under `/etc/systemd/system`, delete the stopped unit file before masking (systemd won't overwrite a regular local unit with a mask symlink). Keep the VPC interface and its routes intact, inspect `droplet-agent.service` and `do-agent.service` if present for metadata dependencies, and reboot to verify both failed systemd units and private network access (first-boot checks miss the peering service's failure).
 
 ## Keys, first boot, and lifecycle
 
-The coding agent registers a key from the desk, through the proxy, with the person's token:
+Register an SSH key from the systems desk through the proxy using the owner's token:
 
 ```sh
 jq -n --arg name 'util01, the mmhotline user' --arg public_key 'ssh-ed25519 AAAA... mmhotline@util01' \
@@ -421,12 +327,9 @@ jq -n --arg name 'util01, the mmhotline user' --arg public_key 'ssh-ed25519 AAAA
   http://127.0.0.1:8081/account/keys | jq '.ssh_key | {id, name, fingerprint}'
 ```
 
-Compare the listed `public_key` (`GET /account/keys`) with the key's line before using the name, and give
-each key a name no other key has: the create accepts exactly one key per name. Register `util01`'s key
-before the first drill, because `util01`'s token can read keys but not add them. Include a key on every
-create: without one DigitalOcean emails a root password.
+Compare the listed `public_key` from `GET /account/keys` against your key before using it, and give every key a unique name because `create_a_server_at_the_provider` requires exactly one key per name. Register `util01`'s key before the first restore drill, since `util01`'s token can read keys but can't create them. Always pass at least one SSH key when creating a Droplet - without one, DigitalOcean emails a root password.
 
-For a power-failure test, the coding agent cuts the power and powers on from the desk:
+To run a power-failure test, cut power and turn the server back on from the desk:
 
 ```sh
 ./server_management_scripts/power_off_a_server_at_the_provider --server-id SERVER_ID
@@ -435,27 +338,15 @@ printf '{"type": "power_on"}' | curl -sS --fail-with-body -X POST -H 'Content-Ty
 ./server_management_scripts/list_the_servers_at_the_provider | jq '.servers[] | select(.id == "SERVER_ID")'
 ```
 
-Wait for `power_state` `stopped` after the power-off and `running` after the power-on. `power_off` is a hard
-power-off, "similar to cutting the power on a server", in DigitalOcean's
-[Droplet actions](https://docs.digitalocean.com/reference/api/reference/droplet-actions/) reference, so the
-test is a sudden power loss. Both tokens allow these requests. A stopped Droplet is still billed until it
-is destroyed.
+Wait for `power_state` to reach `stopped` after powering off and `running` after powering back on. DigitalOcean's [Droplet actions](https://docs.digitalocean.com/reference/api/reference/droplet-actions/) reference describes `power_off` as a hard power cut ("similar to cutting the power on a server"), so this simulates sudden power loss. Both tokens can run these actions, and remember that a stopped Droplet still incurs charges until it is destroyed.
 
-Use the shared [replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md),
-[removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md) and
-[restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md) procedures for the
-remaining steps.
+Follow the shared [replacement](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md), [removal](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/remove_a_server.md), and [restore-drill](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md) procedures for the remaining lifecycle steps.
 
 ## Console and rescue access
 
-DigitalOcean needs no separate Recovery Console activation. Open the Droplet's
-**Settings → Recovery console → Launch Console**. Use the shared root console password from the password manager.
-The [Recovery Console](https://docs.digitalocean.com/products/droplets/how-to/recovery/recovery-console/)
-works without SSH or WireGuard. The ordinary Droplet Console uses SSH, so the Droplet Console cannot prove independent recovery.
+DigitalOcean's Recovery Console works out of the box with no extra activation: open the Droplet's **Settings -> Recovery console -> Launch Console** and log in with the shared root console password from your password manager. Unlike the standard Droplet Console (which connects over SSH and can't verify independent recovery), the [Recovery Console](https://docs.digitalocean.com/products/droplets/how-to/recovery/recovery-console/) works without SSH or WireGuard.
 
-For an unbootable server, power off and select **Settings → Recovery mode → Boot from Recovery ISO**.
-Power on and open the Recovery Console to repair the installed disk.
-The [Recovery ISO](https://docs.digitalocean.com/products/droplets/how-to/recovery/recovery-iso/)
-enables networking and SSH automatically, outside the installed disk's UFW rules.
-Close rescue SSH through the console before handling backup data.
-Return to **Boot from Hard Drive** and verify private access, original host keys and public SSH closure.
+If a server won't boot, power it off, select **Settings -> Recovery mode -> Boot from Recovery ISO**, power it back on, and open the Recovery Console to repair the installed disk. Note that the [Recovery ISO](https://docs.digitalocean.com/products/droplets/how-to/recovery/recovery-iso/) turns on networking and SSH automatically outside your disk's UFW rules, so disable rescue SSH from the console before touching backup data. Once finished, switch back to **Boot from Hard Drive** and confirm private access, original host keys, and that public SSH is closed.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

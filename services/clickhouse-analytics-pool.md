@@ -9,178 +9,167 @@ author: monkeymaxxing
 
 # Add a ClickHouse analytics server
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one new server, `analytics001`, that runs
-[ClickHouse](https://clickhouse.com/), a database built for counting and
-grouping very large numbers of rows. Your apps write events to ClickHouse,
-such as page views, clicks, or API calls, and read reports from it over
-WireGuard. ClickHouse keeps data that matters, so the recipe also backs the
-database up every night to a locked Backblaze B2 bucket, and proves once a
-week that the newest backup restores.
+This recipe adds a dedicated server, `analytics001`, running
+[ClickHouse](https://clickhouse.com/), a columnar database built for counting
+and grouping large volumes of rows. Your apps send event data to ClickHouse -
+page views, clicks, or API calls - and query reports over WireGuard. Because
+ClickHouse holds data you want to keep, the recipe also backs it up every night
+to a locked Backblaze B2 bucket and runs a weekly check that proves the newest
+backup restores cleanly.
 
 ## When to use this (and when you don't need it)
 
-**Most teams do not need this recipe.** Postgres, which the Stack already
-runs and backs up, handles event data well for a long time:
+**Most teams don't need this recipe.** Postgres, which the Stack already runs
+and backs up, handles event data well for a long time:
 
-- **A Postgres events table, partitioned by month,** with a BRIN index on
-  its time column, keeps hundreds of millions of rows. Old months drop in
-  one step (`DROP TABLE events_2025_01`), and a query for one month reads
-  only that month's partition.
-- **A small summary table,** refreshed by a scheduled job every hour, turns
-  "page views per day for a year" into a read of 365 rows. The
-  [scheduled tasks recipe](scheduled-tasks.md) runs such a job.
-- **For page views only,** [Add Umami web analytics](umami-analytics.md)
-  keeps its data in your existing Postgres, with no new server and no new
+- **A monthly-partitioned Postgres events table** with a BRIN index on its
+  timestamp column comfortably holds hundreds of millions of rows. Old months
+  drop in one step (`DROP TABLE events_2025_01`), and a single-month query only
+  scans that month's partition.
+- **A small summary table** refreshed hourly turns "page views per day for a
+  year" into a 365-row read. The [scheduled tasks recipe](scheduled-tasks.md)
+  runs jobs like that.
+- **For page views alone,** [Add Umami web analytics](umami-analytics.md)
+  stores its data in your existing Postgres with no new server and no separate
   backup.
 
-Add ClickHouse only when a **measurement** says Postgres is the wrong tool
-for the event data. For example:
+Add ClickHouse only when a **measurement** shows Postgres is the wrong fit for
+your event workload. For example:
 
-- The app records millions of events a day, and the reports group them in
-  many different ways, so no summary table covers them.
-- Report queries on the events take many seconds, and the CPU of the
-  database servers is the part that is full while they run.
-- You want [Plausible Analytics](plausible-analytics.md), which needs
-  ClickHouse. That recipe builds on this one.
+- Your app records millions of events a day and reports slice them in too many
+  ways for summary tables to cover.
+- Event report queries take many seconds and max out CPU on your Postgres
+  servers while they run.
+- You want to run [Plausible Analytics](plausible-analytics.md), which requires
+  ClickHouse and builds on this recipe.
 
-**ClickHouse costs memory and care.** ClickHouse wants at least 4 GB of
-memory, and 8 GB to run well, so it needs its own server. It is a second
-database to upgrade and back up. Its backups are separate from the core's
-Postgres backups, so a restore of Postgres does not bring back the events.
+**ClickHouse costs memory and upkeep.** It needs at least 4 GB of RAM (and 8 GB
+to run comfortably), so it belongs on its own server. It is a second database
+to upgrade and back up, and its backups are separate from your core Postgres
+backups - restoring Postgres won't restore your ClickHouse events.
 
-**Keep the source of truth in Postgres.** Write only events to ClickHouse:
-data that is useful for reports, and whose loss is a nuisance, not a
-disaster. Orders, payments, accounts, and anything a customer paid for
-stay in Postgres.
+**Keep your source of truth in Postgres.** Put only event data in ClickHouse:
+analytics data that is useful for reporting, where losing a few hours would be
+a nuisance rather than a disaster. Orders, payments, accounts, and anything a
+customer paid for stay in Postgres.
 
 ## What it adds and what it costs
 
 | Part | What it is |
 | --- | --- |
 | A new server pool | `analytics_servers`, with one server, `analytics001`, at `10.20.7.1`, in the address block `10.20.7.0/24` |
-| Software | ClickHouse's own Debian packages, `clickhouse-server`, `clickhouse-client`, and `clickhouse-common-static`, at the exact version `26.8.47.5` (the 26.8 long-term-support line), from ClickHouse's signed apt repository. MMX checks the repository's signing key by its SHA-256. The Stack's own pinned rclone release does the uploads to B2. |
-| Network | WireGuard peers between `analytics001` and the app servers, and a firewall rule on `analytics001` that opens TCP port `8123` (ClickHouse's HTTP port) to the app servers only, through `connections_between_server_pools` |
-| A B2 bucket | One new private bucket, such as `acme-clickhouse-backups`, with Object Lock in compliance mode, which the person makes on Backblaze's website (step 3) |
-| Three vault secrets | `shop_CLICKHOUSE_PASSWORD`, the app's random ClickHouse password, and the bucket's key, `shop_CLICKHOUSE_BACKUP_B2_KEY_ID` and `shop_CLICKHOUSE_BACKUP_B2_APPLICATION_KEY`, which the person pastes at a hidden prompt. Named for your app: `<app>_CLICKHOUSE_...`. |
+| Software | ClickHouse's own Debian packages (`clickhouse-server`, `clickhouse-client`, and `clickhouse-common-static`) pinned to `26.8.47.5` (the 26.8 LTS line) from ClickHouse's signed apt repository, with its signing key verified by SHA-256. The Stack's pinned `rclone` release handles uploads to B2. |
+| Network | WireGuard peers between `analytics001` and your app servers, plus a firewall rule on `analytics001` opening TCP port `8123` (ClickHouse's HTTP port) to the app servers only via `connections_between_server_pools` |
+| A B2 bucket | One new private bucket (such as `acme-clickhouse-backups`) with Object Lock in compliance mode, created by the account owner on Backblaze's website (step 3) |
+| Three vault secrets | `shop_CLICKHOUSE_PASSWORD` (the app's random ClickHouse password) and the bucket's key pair (`shop_CLICKHOUSE_BACKUP_B2_KEY_ID` and `shop_CLICKHOUSE_BACKUP_B2_APPLICATION_KEY`), pasted at a hidden prompt. Named for your app: `<app>_CLICKHOUSE_...`. |
 | A role | `roles/custom_clickhouse_server/`, with `main.yml` and five files under `files/` |
 | A fleet stage | `custom_clickhouse_analytics_server` in `playbooks/every_server.yml`, inside the `# --- Custom extensions ---` lines |
 | Edits outside the extension block | One line in each of the three `app_secrets:` lists of `playbooks/every_server.yml` for each of the three secrets (step 4), and two entries in `software_outside_the_distribution.yml` |
 | Settings | `custom.clickhouse_analytics` in `mmx_project_settings.yml` |
-| Two scheduled jobs on `analytics001` | `custom_clickhouse_backup`, every night at 02:30 UTC, and `custom_clickhouse_restore_check`, every Sunday at 05:00 UTC |
+| Two scheduled jobs on `analytics001` | `custom_clickhouse_backup` (nightly at 02:30 UTC) and `custom_clickhouse_restore_check` (Sundays at 05:00 UTC) |
 | An MMWatchdog check file | `mmwatchdog_checks/custom_clickhouse.yml`, with the check groups `custom_clickhouse_analytics`, `custom_clickhouse_analytics_backups`, and `custom_clickhouse_analytics_capacity` |
 | Records | `custom_recipes/clickhouse-analytics-pool.md` and an entry under `custom_extensions:` in `monkeymaxxing_stack_checklist.yml` |
 
 **Cost:**
 
-- **The server:** one server with 8 GB of memory, such as a Hetzner Cloud
-  `cx33`, at roughly €10 to €20 a month. Check your provider's current
-  price. The pool has no entry in `growth_limits`, so the coding agent asks
-  you, with the price, before it creates the server.
-- **The backups:** every night is a full backup, and the bucket keeps each
-  one for 21 days, so the bucket holds about 22 copies of the database.
-  ClickHouse compresses event data well. For example, 100 million page-view
-  events often fit in a few gigabytes, so 22 copies of 5 GB are 110 GB,
-  about one dollar a month at Backblaze's price per terabyte. Check
-  Backblaze's current price.
+- **The server:** one 8 GB server, such as a Hetzner Cloud `cx33`, at roughly
+  €10-20/month (check your provider's current price). Because this pool has no
+  entry in `growth_limits`, the coding agent confirms the monthly price with
+  you before creating the server.
+- **The backups:** every night is a full backup retained for 21 days, so the
+  bucket holds roughly 22 copies of the database. ClickHouse compresses event
+  data tightly - 100 million page-view events often fit in a few gigabytes, so
+  22 copies of 5 GB come to 110 GB, or roughly $1/month at Backblaze's per-TB
+  rate (check Backblaze's current pricing).
 
 **Ongoing work:**
 
-- **Updates are yours.** The packages are pinned to one exact version, so
-  ClickHouse's fixes do not arrive by themselves. The scheduled software
-  review reads ClickHouse's advisories (step 7). To update, read the
-  release notes, run a backup by hand (see "Verification check", step 5),
-  then put the new version in `custom.clickhouse_analytics.version` and run
-  the stage. ClickHouse upgrades its data in place and cannot go back to an
-  older version, so stay on a long-term-support line (a version that ends
-  in `.3` or `.8`, such as 26.8).
-- **Reboots.** `analytics001` is the only server of its pool, so the
-  Stack's automatic weekly maintenance never reboots it. MMWatchdog's
-  `no_reboot_waits` check reminds you after 30 days that a reboot waits.
-  Then the coding agent runs
+- **Updates are yours.** Because the packages are pinned to an exact version,
+  ClickHouse updates don't install automatically. The scheduled software review
+  watches ClickHouse's security advisories (step 7). To upgrade, read the
+  release notes, run a manual backup first (see "Verification check", step 5),
+  update `custom.clickhouse_analytics.version`, and run the stage. ClickHouse
+  upgrades its on-disk data in place and can't downgrade, so stay on a
+  long-term-support line (versions ending in `.3` or `.8`, such as `26.8`).
+- **Reboots.** Because `analytics001` is the only server in its pool, the
+  Stack's automatic weekly maintenance never reboots it. After 30 days,
+  MMWatchdog's `no_reboot_waits` check reminds you that a reboot is pending;
+  the coding agent then runs
   `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`
-  inside the maintenance window (Wednesday 03:00 UTC for 120 minutes by
-  default). Add
+  during the maintenance window (Wednesday 03:00 UTC for 120 minutes by
+  default), or passes
   `--var reboot_the_only_server_of_a_pool_outside_the_maintenance_window=true`
-  to reboot it outside the window. ClickHouse is down for a minute or two,
-  so the apps must keep events in a queue and retry.
-- **Disk.** The weekly restore check restores a full copy of the database
-  beside the live one, and downloads the backup first. Keep the ClickHouse
-  data below about a third of the disk. The core's disk check on every
-  server warns before the disk is full.
-- **One server.** A second ClickHouse server needs replication or sharding,
-  which this recipe does not cover.
+  to reboot outside it. ClickHouse is unavailable for a minute or two during
+  reboots, so your apps should queue events and retry.
+- **Disk.** The weekly restore check downloads the backup and restores a full
+  copy alongside the live database, so keep ClickHouse data under about a third
+  of the disk. The core disk check warns before space runs out.
+- **Single server.** Running a second ClickHouse server requires replication or
+  sharding, which this recipe doesn't cover.
 
 ## Data, security, and backups
 
-**Stateful.** ClickHouse keeps its data in `/var/lib/clickhouse/` on
-`analytics001`. Losing the server loses every event since the last backup,
-so the recipe backs the database up every night and proves the restore every
-week, as the Stack's
+**Stateful.** ClickHouse stores its data in `/var/lib/clickhouse/` on
+`analytics001`. Losing the server loses every event written since the last
+backup, so this recipe runs nightly backups and weekly restore checks,
+matching decision 4 of the Stack's
 [Add a new kind of server pool](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_new_kind_of_server_pool.md)
-procedure asks (decision 4).
+procedure.
 
-**The nightly backup.** At 02:30 UTC, after the core's database backups
-(01:00) and uploads copy (02:00), the job `custom_clickhouse_backup` on
-`analytics001` does four things:
+**The nightly backup.** At 02:30 UTC - after the core's database backups
+(01:00) and uploads copy (02:00) - `custom_clickhouse_backup` on `analytics001`
+runs four steps:
 
-1. It counts the tables of the database, and the rows of the tables named in
-   `custom.clickhouse_analytics.backups.restore_check_row_count_tables`,
-   such as `events`.
-2. ClickHouse's own `BACKUP DATABASE` command writes the whole database into
-   one zip file on the server. Every night is a full backup, not an
-   incremental one.
-3. The Stack's pinned rclone release uploads the zip file, then the counts,
-   into the B2 bucket, under a folder named for the start time, such as
-   `analytics/20261125T023000Z/`. The counts go last, so a folder with
-   `row_counts.tsv` holds a whole backup.
-4. It deletes the local zip file and writes the start time into
+1. Counts the tables in the database and the rows in each table listed under
+   `custom.clickhouse_analytics.backups.restore_check_row_count_tables` (such as
+   `events`).
+2. Runs ClickHouse's `BACKUP DATABASE` command to write the entire database into
+   a single local zip file (a full backup every night, not incremental).
+3. Uploads the zip file and then `row_counts.tsv` to the B2 bucket using the
+   Stack's pinned `rclone` release, under a timestamped folder such as
+   `analytics/20261125T023000Z/`. Because `row_counts.tsv` uploads last, its
+   presence marks a complete backup.
+4. Deletes the local zip file and writes the start timestamp into
    `/var/lib/custom_clickhouse_backups/latest_passed_backup`.
 
-**Why the backups are safe from deletion.** The bucket has Object Lock in
-compliance mode, for the same number of days as the core's backups
-(`backups.lock_backups_against_deletion_for_days`, 14 by default). B2 then
-refuses to delete or change any file version for 14 days after it was
-written, for every key, the account's master key included. Every nightly
-backup is a new set of files, so every backup is locked for its first 14
-days. A lifecycle rule on the bucket hides each backup after 21 days (the
-core's `backups.keep_database_backups_for_days`) and deletes it a day later.
+**Why the backups are safe from deletion.** The bucket uses Object Lock in
+compliance mode for the same duration as the core's backups
+(`backups.lock_backups_against_deletion_for_days`, 14 days by default). B2
+blocks any key - including the account's master key - from deleting or altering
+a file version for 14 days after upload. Because each nightly backup creates new
+files, every backup stays locked for its first 14 days. A lifecycle rule hides
+backups after 21 days (`backups.keep_database_backups_for_days`) and deletes
+them a day later.
 
 > [!NOTE]
-> **The bucket's key can delete files, and the lock stops it.** The Stack's
-> own setup command makes keys without the `deleteFiles` capability, but it
-> makes only the Stack's own buckets. Backblaze's website makes a "Read and
-> Write" key that includes `deleteFiles`. So a person who steals the key
-> from `analytics001` can delete only backups older than the lock, which the
-> lifecycle rule deletes soon anyway. The newest 14 days of backups stay.
-> rclone's settings also set `hard_delete = false`, and the jobs only ever
-> copy, so the jobs never delete or hide a file.
+> **Why Object Lock still protects you if the bucket key leaks.** The Stack's
+> setup command omits `deleteFiles` on buckets it creates, whereas a "Read and
+> Write" key made on Backblaze's website includes `deleteFiles`. Even if
+> someone steals the key from `analytics001`, compliance lock stops them from
+> touching the newest 14 days of backups - they could only delete older copies
+> that the lifecycle rule is about to expire anyway. `rclone` also sets
+> `hard_delete = false`, and the backup jobs only ever copy files.
 
-**The weekly restore check.** Every Sunday at 05:00 UTC, the job
-`custom_clickhouse_restore_check` proves that the newest whole backup in B2
-restores:
+**The weekly restore check.** Every Sunday at 05:00 UTC,
+`custom_clickhouse_restore_check` verifies that the newest complete backup in B2
+restores cleanly:
 
-1. It downloads the newest folder that has `row_counts.tsv`.
-2. ClickHouse's `RESTORE DATABASE` command restores the zip file as a
-   throwaway database, such as `analytics_restore_check`, beside the live
-   one.
-3. It compares the restore with the counts taken before the backup. The
-   restore must have the same number of tables, and each counted table must
-   have at least as many rows as were counted. Name only tables that the
-   app never deletes rows from, such as an events table, so the count can
-   only grow while the backup runs.
-4. It drops the throwaway database, deletes the download, and writes the
-   time into `/var/lib/custom_clickhouse_backups/latest_passed_restore_check`.
+1. Downloads the newest folder containing `row_counts.tsv`.
+2. Runs `RESTORE DATABASE` to restore the zip file into a throwaway database
+   (such as `analytics_restore_check`) alongside the live one.
+3. Compares the restored counts against `row_counts.tsv`: the table count must
+   match, and each counted table must have at least as many rows as before the
+   backup. List only append-only tables (such as `events`) so row counts can
+   only stay equal or grow while a backup runs.
+4. Drops the throwaway database, deletes the downloaded files, and updates
+   `/var/lib/custom_clickhouse_backups/latest_passed_restore_check`.
 
-**Bringing the data back after a lost server.** A person replaces
-`analytics001` with the Stack's
+**Bringing the data back after a lost server.** Replace `analytics001` using
+the Stack's
 [Replace a server](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/replace_a_server.md)
-procedure. The triage agent's replacement playbooks replace only app, jobs,
-and load-balancer servers. The new server starts with an empty database.
-Then the coding agent restores the newest whole backup, with the same
-program that the weekly check uses:
+procedure (the triage agent's automated replacement playbooks cover only app,
+jobs, and load-balancer servers). The replacement server starts with an empty
+database; restore the newest complete backup using the same restore-check script:
 
 ```sh
 # On analytics001, through run-command. Lists the whole backups, oldest first.
@@ -192,93 +181,88 @@ clickhouse-client --host 127.0.0.1 --query "RENAME DATABASE analytics TO analyti
 clickhouse-client --host 127.0.0.1 --query "RENAME DATABASE analytics_restore_check TO analytics"
 ```
 
-Choose the newest backup from before the server was lost. The nightly job
-runs at 02:30 UTC on the new server too, so restore before then, or the
-newest folder in B2 will be a backup of the empty database. After the
-restore, check the app's reports, then drop `analytics_empty_before_restore`.
+Pick the newest backup taken before the server was lost. Because the nightly
+job runs at 02:30 UTC on the replacement server too, restore before then or the
+newest folder in B2 will be a backup of the empty database. After verifying the
+app's reports, drop `analytics_empty_before_restore`.
 
-**Network.** ClickHouse listens only on `127.0.0.1` and on `analytics001`'s
-WireGuard address, `10.20.7.1`. It never listens on `0.0.0.0` or on the
-public address, and the recipe opens no public port. The role turns off
-ClickHouse's MySQL, PostgreSQL, and server-to-server ports, which a single
-server does not use.
+**Network.** ClickHouse binds only to `127.0.0.1` and `analytics001`'s
+WireGuard address (`10.20.7.1`) - never `0.0.0.0` or the public interface - and
+the recipe opens no public ports. The role disables ClickHouse's MySQL,
+PostgreSQL, and server-to-server ports, which a single server doesn't need.
 
 | Connection | Where it comes from |
 | --- | --- |
 | WireGuard peers between `app_servers` and `analytics_servers` | One line in `connections_between_server_pools` |
 | UFW: TCP `8123` on `analytics001`, from every app server | The same line |
-| The same for `jobs_servers` | An optional second line, only when the apps' job containers use ClickHouse |
-| `analytics001` to B2, over HTTPS | Outgoing traffic, which the firewall already allows, as for every server's updates |
-| MMWatchdog on `analytics001` to ClickHouse | Inside `analytics001`, over `127.0.0.1:8123`, so it needs no rule |
+| The same for `jobs_servers` | An optional second line, only when your job containers use ClickHouse |
+| `analytics001` to B2, over HTTPS | Outgoing traffic, which the firewall already allows just as it does for server updates |
+| MMWatchdog on `analytics001` to ClickHouse | Local inside `analytics001` over `127.0.0.1:8123`, needing no firewall rule |
 
-The two pools talk over WireGuard, which already encrypts the traffic, so
+Because the two pools talk over WireGuard, which already encrypts all traffic,
 ClickHouse itself runs without TLS.
 
-**Logins.** ClickHouse has two logins:
+**Logins.** ClickHouse has two accounts:
 
-- `default`, ClickHouse's own administrator login, with no password, which
-  the role allows **only** from `127.0.0.1` and `::1`. The backup jobs and
-  MMWatchdog use it, from inside `analytics001`.
-- `shop`, the app's login, named for your app, with the password
-  `shop_CLICKHOUSE_PASSWORD`, allowed only from the app servers' address
-  block, with every right on the database `analytics` and no right on any
-  other database.
+- `default`, ClickHouse's administrator login with no password, restricted by
+  the role to `127.0.0.1` and `::1` only. The backup jobs and MMWatchdog use it
+  locally on `analytics001`.
+- `shop` (named for your app), authenticated with `shop_CLICKHOUSE_PASSWORD`,
+  allowed only from the app servers' subnet, with full privileges on the
+  `analytics` database and no access to any other database.
 
-**Secrets.** Three vault keys, never in Git:
+**Secrets.** Three vault keys, never stored in Git:
 
-- `shop_CLICKHOUSE_PASSWORD`, which `ssh desk01-secrets` makes at random.
-  It reaches `/etc/clickhouse-server/users.d/custom_monkeymaxxing_users.xml`
-  on `analytics001` (mode `0640`, owner `root`, group `clickhouse`) and the
-  app's own secrets file, `/etc/shop/shop.env`, as `CLICKHOUSE_PASSWORD`.
+- `shop_CLICKHOUSE_PASSWORD`, generated randomly by `ssh desk01-secrets`. It is
+  written to `/etc/clickhouse-server/users.d/custom_monkeymaxxing_users.xml` on
+  `analytics001` (mode `0640`, owner `root`, group `clickhouse`) and to the
+  app's secrets file `/etc/shop/shop.env` as `CLICKHOUSE_PASSWORD`.
 - `shop_CLICKHOUSE_BACKUP_B2_KEY_ID` and
-  `shop_CLICKHOUSE_BACKUP_B2_APPLICATION_KEY`, the bucket's key, which the
-  person pastes at the hidden prompt of `ssh desk01-secrets`. They reach
-  rclone's settings on `analytics001`,
-  `/etc/custom_clickhouse_backup/rclone.conf` (mode `0600`, owner
-  `clickhouse`).
+  `shop_CLICKHOUSE_BACKUP_B2_APPLICATION_KEY`, pasted by the operator at the
+  hidden `ssh desk01-secrets` prompt and written to `rclone`'s config at
+  `/etc/custom_clickhouse_backup/rclone.conf` on `analytics001` (mode `0600`,
+  owner `clickhouse`).
 
 > [!NOTE]
-> **Why the B2 key is listed under the app.** The person's command,
-> `ssh desk01-secrets`, makes or asks for only the keys that the apps list
-> under `secrets_from_vault`, so the coding agent never sees a value. The
-> Stack also refuses to run while an app's `secrets_from_vault` name is
-> missing from `app_secrets:`. The cost: the app's containers get the B2 key
-> in their environment too, and the app ignores it. The lock above limits
-> what a stolen key can do.
+> **Why the B2 key lives under the app's secrets.** `ssh desk01-secrets` only
+> generates or prompts for keys listed under an app's `secrets_from_vault`,
+> keeping values hidden from the coding agent, and the Stack refuses to run if
+> a `secrets_from_vault` entry is missing from `app_secrets:`. The trade-off is
+> that the app's containers also receive the B2 key in their environment (which
+> the app ignores). Object Lock limits what a leaked key can do.
 
-**MMWatchdog checks added**, in `mmwatchdog_checks/custom_clickhouse.yml`.
-Every group name uses underscores only, so the triage agent may run
-`mmwatchdog check-now NAME --count-as-scheduled-run` on it:
+**MMWatchdog checks added** in `mmwatchdog_checks/custom_clickhouse.yml` (all
+group names use underscores only so the triage agent can run
+`mmwatchdog check-now NAME --count-as-scheduled-run`):
 
-- `custom_clickhouse_analytics`: `clickhouse-server.service` is active, and
-  ClickHouse answers `Ok.` at `http://127.0.0.1:8123/ping`.
-- `custom_clickhouse_analytics_backups`: a backup passed in the last 26
-  hours, and a restore check passed in the last 8 days. A backup job that
-  fails also leaves a failed unit, which the core's `every_systemd_unit`
-  check reports.
-- `custom_clickhouse_analytics_capacity`: CPU below 70% and memory below
-  75%, copied from the jobs servers' limits.
+- `custom_clickhouse_analytics`: checks that `clickhouse-server.service` is
+  active and `http://127.0.0.1:8123/ping` returns `Ok.`.
+- `custom_clickhouse_analytics_backups`: checks that a backup passed within the
+  last 26 hours and a restore check passed within the last 8 days. A failed
+  backup run also leaves a failed systemd unit, which the core's
+  `every_systemd_unit` check reports.
+- `custom_clickhouse_analytics_capacity`: keeps CPU below 70% and memory below
+  75%, matching the jobs servers' thresholds.
 
-Every check sends a `warn`. MMHotline gives a warning to the triage agent
-first and sends it to a person if the agent has not handled it within 15
-minutes (`warn_waits_for_the_triage_agent_minutes`). Change a check's
-`alert_severity` to `sos` to be woken for it.
+Every check uses `alert_severity: warn`, so MMHotline hands alerts to the
+triage agent first and escalates to a person only if unhandled after 15 minutes
+(`warn_waits_for_the_triage_agent_minutes`). Change a check's `alert_severity`
+to `sos` if you want to be woken for it.
 
-**Files that stay as they are.** The recipe touches no `sudoers`, no
-`ssh/`, and no file that the systems desk update (`ssh desk01-update`)
-watches. It adds vault keys and changes files outside the extension block,
-so the warning at the top of the apply steps lists them.
+**Files that stay untouched.** This recipe doesn't touch `sudoers`, `ssh/`, or
+any file watched by the systems desk update (`ssh desk01-update`). Because it
+adds vault keys and edits files outside the extension block, the warning at the
+top of the apply steps calls those changes out explicitly.
 
 ## Apply steps
 
 > [!WARNING]
-> **This recipe adds vault keys**, a new B2 bucket, and a new server. It also
-> changes the app's `secrets_from_vault`, nine `app_secrets` lines, and
-> `software_outside_the_distribution.yml`, outside the extension block. The
-> coding agent tells the person all of this, with the server's monthly
-> price, and waits for yes before it starts. The recipe touches no
-> `sudoers`, no `ssh/`, and no file that the Stack's systems desk update
-> (`ssh desk01-update`) watches.
+> **This recipe adds vault keys**, a new B2 bucket, and a new server, and edits
+> the app's `secrets_from_vault`, nine `app_secrets` lines, and
+> `software_outside_the_distribution.yml` outside the extension block. The
+> coding agent must list all of these changes along with the server's monthly
+> price and wait for approval before starting. This recipe doesn't touch `sudoers`,
+> `ssh/`, or any file watched by `ssh desk01-update`.
 
 Read the [Add a new kind of server pool](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_new_kind_of_server_pool.md)
 procedure in your systems repository first. This recipe is its six
@@ -1267,58 +1251,60 @@ field of the checklist entry.
 
 ## Clean removal
 
-Take everything out in this order, so no app points at a ClickHouse that is
-gone. Each step is a commit, pushed and applied as the Stack's "Making a
-change" says.
+Remove everything in this order so no app points at a ClickHouse server that is
+already gone. Each step is a commit, pushed and applied using the Stack's
+"Making a change" workflow.
 
-1. **Keep the data, if the team wants it.** Removing the server deletes
-   every event. The locked backups stay in B2 only until the lifecycle rule
-   deletes them, 22 days after each upload. To keep the events longer, run
-   one last backup (verification step 5) and download its folder from B2 to
-   wherever the team keeps records.
-2. **Stop the apps from using it.** Remove the app's use of ClickHouse and
-   deploy. Remove `CLICKHOUSE_URL`, `CLICKHOUSE_DATABASE`, and
-   `CLICKHOUSE_USER` from `apps.shop.env` (and the empty line from
-   `apps.shop.staging_env`), and the three `CLICKHOUSE_` entries from
-   `apps.shop.secrets_from_vault`. Remove the nine `shop_CLICKHOUSE_` lines
-   from the `app_secrets:` lists of the `jobs_server`, `app_server`, and
-   `app_server_on_staging01` stages, and the note about them from
-   `AGENTS.md`. Run `every_server`.
-   **Check:** the app works, and `/etc/shop/shop.env` has no
-   `CLICKHOUSE_PASSWORD`.
+1. **Archive the data if you want to keep it.** Removing the server deletes all
+   live events, and B2's lifecycle rule expires the locked backups 22 days after
+   each upload. To preserve them longer, run one final backup (verification
+   step 5) and download its folder from B2 to your own archive storage.
+2. **Stop the apps from using ClickHouse.** Remove ClickHouse usage from your
+   app and deploy. Delete `CLICKHOUSE_URL`, `CLICKHOUSE_DATABASE`, and
+   `CLICKHOUSE_USER` from `apps.shop.env` (and the empty override from
+   `apps.shop.staging_env`), delete the three `CLICKHOUSE_` entries from
+   `apps.shop.secrets_from_vault`, remove the nine `shop_CLICKHOUSE_` lines
+   from `app_secrets:` in `jobs_server`, `app_server`, and
+   `app_server_on_staging01`, and remove the note about them from `AGENTS.md`.
+   Run `every_server`.
+   **Check:** the app works normally, and `/etc/shop/shop.env` no longer
+   contains `CLICKHOUSE_PASSWORD`.
 3. **Remove `analytics001`** with `operating_procedures/remove_a_server.md`
-   (`server_name: analytics001`), which takes the server out of the
-   inventory and out of the peers and firewall rules, and then destroys it
-   at the provider. The person agrees to the destroy.
+   (`server_name: analytics001`), which removes it from the inventory,
+   WireGuard peers, and firewall rules before destroying it at the provider
+   once approved.
 4. **In one commit, remove the rest:**
-   - the fleet stage `custom_clickhouse_analytics_server` from
+   - the `custom_clickhouse_analytics_server` fleet stage from
      `playbooks/every_server.yml` (keep the boundary comments);
    - `roles/custom_clickhouse_server/`;
    - `mmwatchdog_checks/custom_clickhouse.yml`;
    - from `inventories/servers.yml`: the `analytics_servers` group, the
      `is_analytics_server` flag, the `analytics_servers` line in
-     `private_ip_ranges`, and the `connections_between_server_pools` lines
-     that name `analytics_servers` (the run refuses a line for a pool that
-     no longer exists);
-   - `custom.clickhouse_analytics` from `mmx_project_settings.yml` (leave
-     `custom: {}` when nothing else is there);
+     `private_ip_ranges`, and the `connections_between_server_pools` entries
+     referencing `analytics_servers` (MMX rejects connections targeting a
+     removed pool);
+   - `custom.clickhouse_analytics` from `mmx_project_settings.yml` (restore
+     `custom: {}` if no other custom settings remain);
    - the `clickhouse` entry from `software_outside_the_distribution.yml`,
      and `analytics_servers` from the `rclone` entry's
      `installed_on_server_groups`;
    - the `custom_extensions:` entry in `monkeymaxxing_stack_checklist.yml`,
      `custom_recipes/clickhouse-analytics-pool.md`, and the pool's row and
-     note in `AGENTS.md` and the README.
+     notes in `AGENTS.md` and the README.
 5. **Run `every_server`.**
-   **Check:** `mmx validate` passes, and the dryrun of `every_server`
-   proposes no change. `ssh desk01-agent 'cd systems_repository && ssh -F ssh/config root@10.20.1.1 "ufw show added; wg show wg0 allowed-ips"'`
-   shows no `10.20.7.` address.
-6. **The person cleans up Backblaze.** Delete the application key
-   `analytics001-clickhouse-backups` on the Application Keys page at once.
-   The bucket cannot be deleted while it holds locked files, so the person
-   deletes it after the lifecycle rule has deleted the last backup, 22 days
-   after the last upload. Until then it costs only its storage.
-7. **Leave the vault keys.** `mmx secrets` has no command that deletes a
-   key, and the coding agent never opens the vault. Step 2 took the three
-   names out of `secrets_from_vault`, so nothing reads or asks for them.
-   They stay in `secrets_vault.age`, and the B2 key they hold no longer
-   works after step 6. This is the one thing removal leaves behind.
+   **Check:** `mmx validate` passes, the `every_server` dryrun proposes no
+   changes, and `ssh desk01-agent 'cd systems_repository && ssh -F ssh/config root@10.20.1.1 "ufw show added; wg show wg0 allowed-ips"'`
+   shows no `10.20.7.` addresses.
+6. **Clean up Backblaze.** Delete the `analytics001-clickhouse-backups`
+   application key on the Application Keys page right away. Because Backblaze
+   won't delete a bucket while it holds locked files, delete the bucket once
+   the lifecycle rule expires the last backup (22 days after the final upload);
+   until then, you only pay for its storage.
+7. **Leave the vault keys alone.** `mmx secrets` has no key-deletion command
+   and the coding agent never opens the vault. Step 2 removed the three names
+   from `secrets_from_vault`, so nothing reads or prompts for them; they stay
+   unused in `secrets_vault.age`, and the B2 key is revoked after step 6. This
+   is the only remnant left behind.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

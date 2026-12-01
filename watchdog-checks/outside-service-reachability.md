@@ -9,130 +9,118 @@ author: monkeymaxxing
 
 # Check that outside services answer from your servers
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one MMWatchdog check file with one check for each outside
-service you list. Each check runs on the servers that run your app. The check
-asks the service's API address without a key, or opens a TCP connection to
-the service's port, and warns when the service stops answering from that
-server.
+This recipe adds an MMWatchdog check file with one check per outside service
+you configure. Each check runs on your app servers (and jobs servers if you use
+them), sending an unauthenticated HTTP request to the service's API or opening
+a TCP connection to its port, and warns if that server loses reachability.
 
 ## When to use this (and when you don't need it)
 
-Most apps call outside services: a payment provider, an email provider, a
-file storage API, or a maps API. When a server cannot reach one of these
-services, your health page still answers, so the core's checks stay green.
-Users see the fault only at the step that needs the service, such as a
-checkout that fails or a sign-up email that never arrives.
+Most apps depend on outside services - payment gateways, email providers, file
+storage APIs, or maps APIs. If one of your servers loses its path to an outside
+service, your app's `/healthz` page still returns 200 and core checks stay
+green, so users only discover the break when a checkout fails or a sign-up
+email never arrives.
 
-A server can lose its path to an outside service for several reasons:
+A server can lose reachability to an outside service in several ways:
 
-- The server's DNS lookups fail or return a wrong address.
-- A route on the provider's network breaks for your server's region.
-- The outside service blocks your server's IP address, for example after
-  too many failed requests.
-- A server provider blocks an outgoing port. Some providers block the mail
-  ports 25 and 465 on new accounts, so a mail relay on those ports never
-  answers.
+- DNS lookups on the server fail or return a bad address.
+- A network route breaks in your server provider's region.
+- The outside service blocks your server's IP address (for example, after a
+  burst of failed requests).
+- Your server provider blocks an outbound port (many providers block mail ports
+  25 and 465 on new accounts, so an SMTP relay on those ports never answers).
 - The outside service itself is down.
 
-Use this recipe for the outside services whose failure breaks something your
-users notice. Leave out a service that the app only calls now and then, such
-as a weekly report export.
+Add checks for external dependencies whose failure breaks user-visible flows,
+and skip services your app only touches occasionally (such as a weekly report
+export).
 
-You don't need it when your app calls no outside service, or when the app
-already reports each failed call to the team, for example through an error
-tracker that alerts. When the outside service itself is down, the warning
-tells you why a part of your app fails, but the fix is on the provider's
-side. Check the provider's status page, then tell your users if needed.
+You don't need this recipe if your app calls no outside services or already
+alerts your team via an error tracker whenever an outbound call fails. When the
+outside provider itself is down, the warning explains why part of your app is
+failing, though the fix sits on the provider's side - check their status page
+and update your users if needed.
 
 ## What it adds and what it costs
 
-It costs $0. It adds no server, no package, no container, and no role.
-
-It adds:
+This costs $0 and adds no new servers, packages, containers, or roles. It only
+adds:
 
 - One file, `mmwatchdog_checks/custom_outside_service_reachability.yml`, with
-  one check group, `custom_outside_service_reachability`. Each service you
-  list gets one check, such as `payments_api_is_reachable`.
-- One entry, `custom_outside_service_reachability.yml`, in
-  `mmwatchdog_check_files`. On the Stack, the entry goes in the
-  `app_servers` group of `inventories/servers.yml`, and also in the
-  `jobs_servers` group when the team has jobs servers. On Solo, the entry
-  goes in `mmx_project_settings.yml`, and the checks run on `solo01`.
+  one check group (`custom_outside_service_reachability`) and one check per
+  listed service (such as `payments_api_is_reachable`).
+- One entry, `custom_outside_service_reachability.yml`, appended to
+  `mmwatchdog_check_files` - in the `app_servers` group (and `jobs_servers` if
+  present) of `inventories/servers.yml` on the Stack, or in
+  `mmx_project_settings.yml` on Solo so the checks run on `solo01`.
 - Settings under `custom.outside_service_reachability:` in
   `mmx_project_settings.yml`.
 
-Each server sends one request, or opens one connection, to each service
-every 2 minutes. The ongoing work is small: edit the list when the app starts
-or stops using an outside service.
+Each server sends one HTTP request or opens one TCP connection per service
+every 2 minutes. Ongoing maintenance is just updating the list when your app
+adds or drops a dependency.
 
 ## Data, security, and backups
 
-The recipe is stateless. It stores no data of its own, so it needs no backup
-and no restore proof. MMWatchdog keeps its normal check readings, as it does
-for every check.
+This recipe is stateless and stores no data of its own, so it needs no backup
+or restore drill; MMWatchdog stores check readings as usual.
 
-- **Secrets:** none. The checks send no API key, token, or password. A
-  request without a key still proves that the service answers, because most
-  APIs answer such a request with a code such as `401` (no key) or `404`.
-  The check counts that answer as healthy. Never put a key or a token in a
-  URL: MMWatchdog prints the configuration, and the URL is in the check file.
-- **What it sends:** an `http` check sends one `GET` request with no body and
-  no key. A `tcp` check opens a connection and closes it without sending
-  anything. No customer data leaves the server.
-- **Network:** outgoing connections only. The recipe opens no port, so it
-  adds no firewall rule and no WireGuard connection. Stack and Solo servers
-  allow outgoing connections, so no firewall change is needed.
-- **Where it runs:** on the server, outside the app's containers. The check
-  proves that the server's DNS lookups and network route to the service work.
-  The app's containers use the same lookups and route.
-- **Certificate verification is never skipped.** An `http` check of an
-  `https://` address verifies the service's certificate against the system's
-  certificate authorities. The template has no setting that turns
-  verification off.
-- **Check group name:** `custom_outside_service_reachability`. It uses
-  underscores only and matches `^[a-z0-9_]+$`, so on the Stack the triage
-  agent can run
+- **Secrets:** none. Checks send no API keys, tokens, or passwords. Most APIs
+  answer an unauthenticated request with a predictable status code such as
+  `401` or `404`, which is enough to confirm reachability. Never put a key or
+  token in a URL - MMWatchdog logs its configuration and the URL sits in plain
+  text in the check file.
+- **What it sends:** an `http` check sends a single empty `GET` with no
+  credentials; a `tcp` check opens a connection and closes it right away
+  without sending bytes. No customer data leaves the server.
+- **Network:** outbound connections only. No inbound port opens, and both Stack
+  and Solo already allow outbound traffic, so no firewall or WireGuard changes
+  are needed.
+- **Where it runs:** directly on the host, outside app containers, exercising
+  the same DNS resolution and network route your containers use.
+- **TLS verification stays on:** `http` checks against `https://` URLs always
+  verify the server certificate against the system trust store, with no option
+  to disable verification.
+- **Check group name:** `custom_outside_service_reachability` (underscores
+  only, matching `^[a-z0-9_]+$`), so the Stack's triage agent can run
   `sudo mmwatchdog check-now custom_outside_service_reachability --count-as-scheduled-run`.
-- **Alerts:** every check has `alert_severity: warn`. A warn wakes nobody. On
-  the Stack, MMHotline first gives the triage agent 15 minutes to handle the
-  warning, then sends it to the team's contact methods. Each server runs its
-  own checks, so an outage of a service sends one warning for each app server
-  and jobs server. A team whose checkout depends on one payment provider may
-  raise that check to `sos`.
+- **Alerts:** every check defaults to `alert_severity: warn`, which doesn't
+  wake anyone up. On the Stack, MMHotline gives the triage agent 15 minutes
+  first before notifying your team's contact methods. Because each server runs
+  the checks independently, an outage triggers one warning per app and jobs
+  server. If checkout depends on a single payment provider, you can raise that
+  check to `sos`.
 
 ## Apply steps
 
-The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
-systems desk update (`ssh desk01-update`) watches, and changes no core file.
-The coding agent does not need to stop for any of them.
+This recipe doesn't touch vault keys, `sudoers`, `ssh/`, core files, or
+anything watched by the Stack's systems desk update (`ssh desk01-update`), so
+the coding agent doesn't need to stop for approval.
 
-The coding agent adapts these values to the team's system:
+Adapt these values to your system:
 
-- One entry in `services` for each outside service whose failure users
-  notice. Find the API host names in the app's code and in its settings, such
-  as the base URL of a provider's client library.
-- For an `http` service: the API address and its `expected_http_status_codes`.
-  Ask the address once, without a key, from any machine. The status code does
-  not depend on where the request comes from:
+- Add one entry under `services` for each outside dependency whose failure
+  affects users (find API host names in your app code, settings, or client
+  library base URLs).
+- For an `http` service, configure its `url` and `expected_http_status_codes`.
+  Probe the URL once without a key from any machine to see what status code it
+  returns:
 
   ```sh
   curl -sS -o /dev/null -w '%{http_code}\n' https://api.payments.example.com/v1/
   ```
 
-  When the command prints `401`, write `expected_http_status_codes: [401]`.
-  List every code that the address gives when the service works. Never list a
-  `5xx` code, because a `5xx` code means the service has a fault.
-- For a service that does not speak HTTP, such as a mail relay: its host and
-  port as `tcp_address`.
+  If that prints `401`, set `expected_http_status_codes: [401]`. List every
+  normal status code the endpoint can return, and never include a `5xx` code
+  since `5xx` indicates a server fault.
+- For non-HTTP services such as an SMTP relay, configure `tcp_address` as
+  `host:port`.
 
-**1. Add the settings** under `custom:` in `mmx_project_settings.yml`. On both
-the Stack and Solo, `custom:` is inside the `# --- Custom extensions ---`
-lines. When `custom:` is still `custom: {}`, replace that line with the block
-below. When it already has other keys, add only the
-`outside_service_reachability:` key and keep the rest:
+**1. Add the settings** under `custom:` in `mmx_project_settings.yml` (inside
+the `# --- Custom extensions ---` lines on both Stack and Solo). If `custom:`
+is still `custom: {}`, replace it with the block below; otherwise add only the
+`outside_service_reachability:` key and keep your existing keys:
 
 ```yaml
   custom:
@@ -285,50 +273,53 @@ echo $?
 sudo mmwatchdog status custom_outside_service_reachability --json
 ```
 
-`check-now` must exit with status 0, and each service's check must be `ok`.
-An `http` check reports the code that arrived, such as
-`HTTP 401 and configured content match`. A `tcp` check reports
-`TCP connection accepted`. `status` must show every check of the group
+`check-now` should exit with status 0 and report `ok` for every service: an
+`http` check reports the received code (such as
+`HTTP 401 and configured content match`), a `tcp` check reports
+`TCP connection accepted`, and `status` shows every check in the group as
 healthy.
 
-A service that answers with an unexpected code fails with a message such as
-`expected HTTP 401, received 503`. A service that gives no answer fails with
-a message such as:
+If a service returns an unexpected status code, the check fails with a message
+such as `expected HTTP 401, received 503`. If it doesn't answer within the
+timeout, the check fails with:
 
 ```text
 Get "https://api.payments.example.com/v1/": no answer within 10s (time_limit_per_run)
 ```
 
-A port that does not open fails with
+A TCP port that doesn't open fails with
 `the connection to smtp.mail.example.com:587 did not open within 10s (time_limit_per_run)`,
-or with the system's words, such as `connect: connection refused`.
+or an OS error such as `connect: connection refused`.
 
-To see the warning work, on a test system only: add a service with
-`tcp_address: 203.0.113.10:443`. The address `203.0.113.10` is reserved for
-documentation, so no server answers there. Apply, and run `check-now` again.
-The new check fails with `did not open within 10s`. Remove the service and
-apply.
+To test a failing warning on a non-production system, add a service with
+`tcp_address: 203.0.113.10:443` (a documentation-reserved IP that never
+answers), apply, and run `check-now` again - the check fails with
+`did not open within 10s`. Remove the test entry and re-apply afterward.
 
 ## Clean removal
 
-Take these steps in one commit, so the system is the same as before:
+Remove everything in a single commit to return the system to its previous state:
 
 1. Remove `custom_outside_service_reachability.yml` from
-   `mmwatchdog_check_files`, and keep the other entries: in the `app_servers`
-   group, and in the `jobs_servers` group if you added it there, of
-   `inventories/servers.yml` (Stack), or in `mmx_project_settings.yml` (Solo).
+   `mmwatchdog_check_files` while keeping the remaining entries - in
+   `app_servers` (and `jobs_servers` if added there) inside
+   `inventories/servers.yml` on the Stack, or in `mmx_project_settings.yml` on
+   Solo.
 2. Delete `mmwatchdog_checks/custom_outside_service_reachability.yml` and
    `custom_recipes/outside-service-reachability.md`.
 3. Remove only the `outside_service_reachability:` key from `custom:` in
-   `mmx_project_settings.yml`. Leave every other custom setting in place.
-   Leave `custom: {}` only when no other custom settings remain.
+   `mmx_project_settings.yml`, leaving any other custom settings intact (and
+   restoring `custom: {}` only if no other keys remain).
 4. Remove the `outside-service-reachability` entry from `custom_extensions:`
-   in the checklist file.
+   in your checklist file.
 5. Run `mmx validate`, then apply the commit with `every_server` (Stack) or
    `solo_server` (Solo).
 
-The run deletes `custom_outside_service_reachability.yml` from both the
-candidate directory and the live `/etc/mmwatchdog/check_groups/`, because the
-file is no longer in `mmwatchdog_check_files`. MMWatchdog then stops the
-checks. The recipe kept no data, opened no port, and added no secret, so
-nothing else needs undoing.
+Because `custom_outside_service_reachability.yml` is no longer listed in
+`mmwatchdog_check_files`, the run removes it from both the candidate directory
+and `/etc/mmwatchdog/check_groups/`, and MMWatchdog stops running those checks.
+Since the recipe stores no data, opens no ports, and adds no secrets, nothing
+else needs cleanup.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

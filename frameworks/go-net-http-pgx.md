@@ -13,24 +13,13 @@ vetted_method: live-checkpoint
 
 # Run Go with net/http and pgx
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
+This guide shows how a Go app built with `net/http` and `pgx` fits the Stack's database and deployment rules. The example customer portal covers accounts, private records, document uploads, and background reports, and you can copy its [working files](go-net-http-pgx/README.md) straight into your app repository.
 
-This guide shows how Go apps using net/http and pgx follow the Stack's database and deployment rules.
-The customer portal exercises accounts, private records, documents, and background reports.
-The [working files](go-net-http-pgx/README.md) can be copied into an app repository.
-
-Local checks pass. Isolated Linux integration and native database reconnection passed before packaging.
-The [test record](go-net-http-pgx/test-record.md) gives versions and limits.
-Stack admission, real R2 fixture creation, and public HTTPS sign-in and record writes passed.
-Browser checks, complete uploads/downloads, PgBouncer, and Stack recovery still need separate proof.
+Local checks, isolated Linux integration tests, and native database reconnection all passed before packaging; the [test record](go-net-http-pgx/test-record.md) lists versions and limits. Stack admission, real R2 fixture creation, and public HTTPS sign-in and record writes also passed, while browser checks, full upload/download flows, PgBouncer, and Stack recovery still need separate proof.
 
 ## Start with the app copy
 
-Copy all of `frameworks/go-net-http-pgx/` into your app repository.
-Keep `migrations/` inside the app copy because the compiler embeds the SQL files.
-Use Go 1.27.4 and the committed dependency lockfiles.
-From the copied directory, run:
+Copy all of `frameworks/go-net-http-pgx/` into your app repository, keeping `migrations/` inside the copy because the compiler embeds the SQL files into the binary. Using Go 1.27.4 and the committed lockfiles, run from the copied directory:
 
 ```sh
 go test ./...
@@ -38,15 +27,11 @@ go vet ./...
 go build -o "$TMPDIR/customer_portal_go" .
 ```
 
-The tests need no services. Set `TMPDIR` to a writable temporary directory if your shell leaves `TMPDIR` unset.
-Run the [service checks](go-net-http-pgx/testing.md) on an isolated integration host.
-The service checks create synthetic accounts and files, so use dedicated test resources.
+These unit tests need no external services; set `TMPDIR` to a writable directory if your shell leaves it unset. Run the [service checks](go-net-http-pgx/testing.md) on an isolated integration host using dedicated test resources, since they create synthetic accounts and files.
 
 ## Supply settings
 
-Use protected process environment settings or the Stack's vault.
-Do not put credentials in source files, shell history, command arguments, or reports.
-The app does not create buckets or credentials.
+Supply credentials through a protected process environment or the Stack's vault - never in source files, shell history, command arguments, or reports. The app expects the bucket and credentials to exist already and doesn't create them.
 
 | Variable | Required value |
 | --- | --- |
@@ -60,59 +45,27 @@ The app does not create buckets or credentials.
 | `APP_ENV` | `development` or `staging` when running the synthetic seed |
 | `FIXTURE_PASSWORD` | Runtime-only seed/check password, 12 to 72 bytes |
 
-Run `customer_portal migrate` before starting web and job processes.
-Use `customer_portal web` for HTTP and `customer_portal jobs` for reports.
-Only web and seed commands require object-storage settings.
-Run `customer_portal seed-test-data` with a development or staging database and bucket.
-Set `APP_ENV=staging` and supply `FIXTURE_PASSWORD` through the protected environment.
-Run the seed twice before workers start. Expect two accounts, records, documents, and pending reports.
-The [fixture table](go-net-http-pgx/README.md#synthetic-staging-fixture) gives exact seed values.
-The example's `testing.md` supplies ownership and hash checks.
+Run `customer_portal migrate` before starting the web (`customer_portal web`) and report worker (`customer_portal jobs`) processes. Only the `web` and `seed-test-data` commands need object-storage settings. To load synthetic staging data, set `APP_ENV=staging` and pass `FIXTURE_PASSWORD` through the protected environment, then run `customer_portal seed-test-data` twice before workers start against a development or staging database and bucket. You should end up with two accounts, two records, two documents, and two pending reports. The [fixture table](go-net-http-pgx/README.md#synthetic-staging-fixture) lists the exact seed values, and `testing.md` covers ownership and hash checks.
 
-Open the configured HTTPS origin. Register, edit a record, upload a document,
-download the document, request a report, and log out.
-Browser cookies require HTTPS. Every POST must send the exact `APP_ORIGIN` in the `Origin` header.
-Uploads are limited to 5 MiB to bound memory per request.
-The example omits email verification, password recovery, and account administration.
-All responses use `Cache-Control: no-store`. No separate static assets are needed.
-The image includes an empty `/app/assets` directory for the Stack's asset-copy step.
+Open the configured HTTPS origin to register, edit a record, upload and download a document, request a report, and log out. Browser cookies require HTTPS, and every `POST` must send the exact `APP_ORIGIN` in its `Origin` header. Uploads are capped at 5 MiB to bound memory per request. The example omits email verification, password recovery, and account administration. All responses send `Cache-Control: no-store`, and because no separate static assets are needed, the image ships an empty `/app/assets` directory to satisfy the Stack's asset-copy step.
 
 ## Database reconnection
 
-pgx accepts the Stack's multi-host URL unchanged. The `databaseConfig` function in
-`main.go` enables TCP keepalive using the host's timing. `pgxpool` replaces broken
-connections. New connections try the listed hosts and require a writable server.
-Go uses `WEB_CONCURRENCY` for `GOMAXPROCS`, with concurrent requests in goroutines.
+`pgx` accepts the Stack's multi-host URL unchanged. In `main.go`, `databaseConfig` enables TCP keepalive using the host's timing, and `pgxpool` replaces broken connections by trying the listed hosts until it finds a writable server. Go applies `WEB_CONCURRENCY` to `GOMAXPROCS` and handles concurrent requests in goroutines.
 
-The portal reads from the primary because sessions and immediate CRUD results must see recent writes.
-`DATABASE_READ_URL` is used only by the explicit replica report command below. HTTP reads stay on the primary. pgx supports preferred-standby selection, but the portal does not route HTTP reads to replicas.
-The app requires no Node.js helper or additional primary-selection service.
-The [driver guide](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/files_for_your_app/database_driver_finds_the_primary.md#go) explains the native settings.
+HTTP reads stay on the primary so sessions and immediate CRUD responses see recent writes; only the explicit replica report command below uses `DATABASE_READ_URL`. Although `pgx` supports preferred-standby selection, the portal doesn't route HTTP reads to replicas. Because `pgx` handles primary discovery natively, no Node.js helper or extra routing service is needed - the [driver guide](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/files_for_your_app/database_driver_finds_the_primary.md#go) explains the native settings.
 
-`/healthz` requires a working database and migration 0002 within two seconds.
-Ordinary database requests have a twelve-second deadline. Each process defaults to at most eight database connections.
-Account for web and job pools across all app servers when reviewing database connection capacity.
-A failed mutation returns an error without replaying the mutation.
-An error can mean the write committed but the reply was lost.
-Reconcile the stored result before resubmitting an uncertain mutation.
+`/healthz` checks for a working database and migration `0002` within 2 seconds, ordinary database requests have a 12-second deadline, and each process defaults to at most 8 database connections. Count both web and job pools across every app server when sizing database capacity. Failed mutations return an error without retrying because a write can commit even when its reply is lost; reconcile the stored state before resubmitting.
 
-The report worker polls Postgres and locks a job with `FOR UPDATE SKIP LOCKED`.
-Report output and completion commit in the job's transaction.
-An interrupted transaction leaves the unfinished report available to another worker.
-No `LISTEN` or session-level advisory lock is needed, so `jobs_connect_directly_to_postgres` is `false`.
-The completed live PgBouncer check is recorded below.
+The report worker polls Postgres and locks one job at a time with `FOR UPDATE SKIP LOCKED`, committing report output and completion inside the same transaction so an interrupted run leaves the job available for another worker. Because the worker needs neither `LISTEN` nor session-level advisory locks, `jobs_connect_directly_to_postgres` stays `false`. The live PgBouncer check is recorded below.
 
 ## Prepare an additional app on a running Stack
 
-The following steps prepare a deployment. Review the changed systems files before running server commands.
-Keep existing app entries, image tags, host names, secrets, and production data.
-Check the running system's Stack version before applying the settings.
-Use `customer_portal_go` for the app key and database name in this example.
-Choose unused ports in 8001 to 8099. The example uses `[8003, 8004]`.
+The steps below prepare a deployment. Review all changed systems files before running server commands, preserve existing app entries, image tags, host names, secrets, and production data, and check the running system's Stack version first. This example uses `customer_portal_go` as the app key and database name and reserves unused ports `[8003, 8004]` from the 8001-8099 range.
 
 ### Build and publish the image
 
-On your Linux build host, run from the copied app directory at a reviewed app commit:
+From the copied app directory on your Linux build host, at a reviewed commit, run:
 
 ```sh
 release=$(git rev-parse HEAD)
@@ -122,12 +75,7 @@ podman push "ghcr.io/example/customer_portal_go:$release"
 podman manifest inspect "ghcr.io/example/customer_portal_go:$release"
 ```
 
-Replace `ghcr.io/example/customer_portal_go` with your registry path before running the commands.
-Use your server architecture if your servers differ from Linux amd64.
-Record the app commit, image digest, compiler versions, and dependency lockfile hashes.
-The Go recipe builds a static binary and uses distroless static Debian 13.
-The runtime is non-root. The default command is `customer_portal web`, without an entrypoint.
-The same image runs migrations, jobs, and staging seeds by overriding the command.
+Replace `ghcr.io/example/customer_portal_go` with your registry path before running those commands, and adjust `--platform` if your servers aren't Linux `amd64`. Record the app commit, image digest, compiler version, and dependency lockfile hashes. The recipe builds a static binary on distroless static Debian 13 running as non-root with `customer_portal web` as its default command and no entrypoint, so the same image runs migrations, jobs, and staging seeds simply by overriding the command.
 
 ### Edit the systems repository
 
@@ -166,16 +114,9 @@ vars:
           sql: select count(*) = 2 from schema_migrations where version in ('0001_portal.sql', '0002_record_descriptions.sql')
 ```
 
-Create separate production and staging buckets using the Stack's
-[account setup in chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md).
-Leave `R2_BUCKET` out of `env`: the Stack writes it from `production_uploads_r2_bucket`, and on staging01 from `staging_uploads_r2_bucket`, and `every_server` refuses `R2_BUCKET` in `env` or `staging_env`.
-Extend the existing uploads-backup read credential to include the production bucket.
-If uploads backups were disabled, configure the uploads-backup bucket and credentials first.
-Set `vars.backups.uploads_backup_runs_on: [util_server]` once uploads backups are ready.
-The [uploads recovery procedure](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/restore_an_uploaded_file.md)
-explains how object versions are restored separately from Postgres.
+Create separate production and staging buckets using the Stack's [account setup in chapter 4 (set up your accounts and lock your systems desk)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/04_set_up_your_accounts_and_lock_your_desk.md). Leave `R2_BUCKET` out of `env`: the Stack populates it from `production_uploads_r2_bucket` (and from `staging_uploads_r2_bucket` on `staging01`), and `every_server` refuses `R2_BUCKET` in `env` or `staging_env`. Extend the existing uploads-backup read credential to include the production bucket; if uploads backups were disabled, configure the backup bucket and credentials first and set `vars.backups.uploads_backup_runs_on: [util_server]`. The [uploads recovery procedure](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/restore_an_uploaded_file.md) explains how object versions are restored separately from Postgres.
 
-The setup (`set-up-outside-services`) makes these vault keys. Nobody adds them by hand:
+`set-up-outside-services` creates these vault keys automatically - don't add them by hand:
 
 | Production key | Staging key | Content |
 | --- | --- | --- |
@@ -211,12 +152,9 @@ customer_portal_go: "{{ .secrets.customer_portal_go_database_password }}"
 customer_portal_go: "{{ .secrets.staging_customer_portal_go_database_password }}"
 ```
 
-In `playbooks/end_connections_that_use_an_old_database_password.yml`, add the app to production and staging `database_passwords` inputs and outputs.
-Use the production vault key for production and the `staging_` key for staging.
-The rotation procedure needs the password mappings to validate the app's password later.
-Do not edit role implementations or database URLs.
+In `playbooks/end_connections_that_use_an_old_database_password.yml`, add `customer_portal_go` to both the production and staging `database_passwords` inputs and outputs (using the production vault key for production and the `staging_` key for staging) so password rotation can validate the app's password later. Leave role implementations and database URLs unchanged.
 
-In `inventories/servers.yml`, merge the following entries under the existing `vars` maps:
+In `inventories/servers.yml`, merge these entries under the existing `vars` maps:
 
 ```yaml
 vars:
@@ -232,57 +170,29 @@ vars:
       customer_portal_go: staging.go-portal.example.com
 ```
 
-Use the published app commit as each image tag. Keep unrelated apps' tags unchanged.
-The app image must be readable by the Stack's existing registry credential.
+Use the published app commit as each image tag, keep unrelated apps' tags unchanged, and make sure the Stack's existing registry credential can pull the image.
 
 ### Prepare Cloudflare routing
 
-The Stack uses locally managed tunnels. Inventory host names render the tunnel routes during `every_server`.
-No new tunnel or tunnel token is needed for an additional app.
-Keep `roles/tunnel_connector_and_caddy/files/cloudflared_config.yml` unchanged.
-The rendered route sends each host to `http://localhost:80`, where Caddy selects the app by host name.
-Preserve the requested Host header. Do not send requests directly to a container port.
+The Stack uses locally managed tunnels and renders tunnel routes from inventory host names during `every_server`, so an additional app needs no new tunnel or tunnel token. Leave `roles/tunnel_connector_and_caddy/files/cloudflared_config.yml` unchanged. Each rendered route forwards to `http://localhost:80`, where Caddy routes by the preserved `Host` header - don't send traffic straight to a container port.
 
-Check that `go-portal.example.com` has no conflicting DNS record before adding DNS.
-Create a proxied CNAME for `go-portal.example.com` pointing to the existing production tunnel's `TUNNEL_ID.cfargotunnel.com`.
-With staging, create the corresponding CNAME for `staging.go-portal.example.com` using staging's tunnel ID.
-Create a self-hosted Access application for the staging host, using the existing company policy and staging service token.
-Verify the existing cache rule covers the new hosts and follows the app's `Cache-Control` headers.
-The [tunnel and Access instructions in chapter 5 (put your site behind Cloudflare and lock your private pages)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/05_put_your_site_behind_cloudflare_and_lock_your_private_pages.md)
-give the existing routing and cache policy.
+Confirm that `go-portal.example.com` has no conflicting DNS record, then create a proxied CNAME pointing to the existing production tunnel's `TUNNEL_ID.cfargotunnel.com` (and do the same for `staging.go-portal.example.com` using staging's tunnel ID). Add a self-hosted Access application for the staging host using your existing company policy and staging service token, and check that your cache rule covers the new hosts and honors the app's `Cache-Control` headers. The [tunnel and Access instructions in chapter 5 (put your site behind Cloudflare and lock your private pages)](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/05_put_your_site_behind_cloudflare_and_lock_your_private_pages.md) cover the routing and cache policy.
 
 ### Review the future server run
 
-Run `mmx validate` in the edited systems repository.
-Review and commit the systems changes, including the encrypted vault.
-Push through the team's normal workflow.
-The app and systems repository commits are separate revisions.
-A push changes no server.
+Run `mmx validate` in the edited systems repository, review and commit your changes (including the encrypted vault), and push through your normal workflow. App and systems commits live in separate repositories, and pushing alone changes no servers.
 
-Adding `vars.apps` makes the app available in every configured environment.
-The initial configuration run can start the new production app as well as staging.
-Obtain approval for that scope before running `every_server`.
-From the systems repository, the later deployment agent runs:
+Adding an entry under `vars.apps` exposes the app in every configured environment, so the initial `every_server` run can start production as well as staging. Get approval for that scope before running `every_server`:
 
 ```sh
 ./server_management_scripts/run_mmx_on_util01 run every_server
 ```
 
-Read MMX's result before continuing. First-start configuration runs migrations before starting the new app.
-Verify `/healthz` and the release on every app server.
-Run the first restore drill with only `the_migrations_came_back` for this app.
-After data exists, add the data queries in the example's `testing.md`.
-For later releases, follow
-[Deploy and roll back](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/deploy_and_roll_back_an_app_release.md).
-That procedure deploys staging, verifies staging, then releases to production, after the person's approval when `production_releases_wait_for_a_persons_approval` is true.
-Rollback selects the previous image tag and leaves additive migrations applied.
+Read MMX's output before continuing; the first run applies migrations before starting the new app. Verify `/healthz` and the running release on every app server, and run the first restore drill with only `the_migrations_came_back` for this app before adding the data queries from `testing.md` once data exists. For later releases, follow [Deploy and roll back](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/deploy_and_roll_back_an_app_release.md), which deploys and verifies staging before releasing to production (waiting for human approval when `production_releases_wait_for_a_persons_approval` is true). Rollback switches back to the previous image tag while leaving additive migrations in place.
 
 ## Verify the running app
 
-Follow the example's [service checks](go-net-http-pgx/testing.md).
-Run `check_portal.py` from a host that can reach two private web instances.
-Systems desks reach production SSH only, so use an assigned integration host with application-network access.
-Supply `FIXTURE_PASSWORD` through the environment before running:
+Follow the example's [service checks](go-net-http-pgx/testing.md). Run `check_portal.py` from an assigned integration host with application-network access to two private web instances (systems desks can reach production SSH only), supplying `FIXTURE_PASSWORD` through the environment:
 
 ```sh
 python3 check_portal.py \
@@ -291,39 +201,19 @@ python3 check_portal.py \
   --origin https://go-portal.example.com
 ```
 
-Use each app server's actual live port. A later deploy can switch to the second configured port.
-The HTTP check prints only success or a failed assertion. The check leaves synthetic data for restore inspection.
-Repeat the account, record, file, report, and logout flow in a browser through public HTTPS.
-Confirm sessions work across app servers and logout revokes the old cookie on another app server.
+Point each flag at that server's active port, since a later deploy can switch to the second configured port. The script prints only success or a failed assertion and leaves synthetic data behind for restore inspection. Repeat the account, record, file, report, and logout flow in a browser over public HTTPS, confirming that sessions work across app servers and that logging out revokes the cookie on the other server.
 
-Keep web and worker processes running during `switch_database_primary` to the replica and back.
-Record process identities, unique write titles, HTTP outcomes, and time until a fresh write succeeds.
-Check sessions, ownership, and queued reports after each switch.
-Never treat the Node switchover helper as proof for a Go or Rust app.
-After enabling transaction-mode PgBouncer, repeat the HTTP, job, and switchover checks.
-Record R2 authorization and exact downloaded bytes separately from S3Mock results.
-Prove database backup recovery and uploaded-file recovery separately before claiming Stack recovery.
+Keep web and worker processes running during `switch_database_primary` in both directions. Record process IDs, unique write titles, HTTP outcomes, and the time until a fresh write succeeds, then check sessions, ownership, and queued reports after each switch. Don't treat the Node switchover helper as proof for a Go or Rust app. After enabling transaction-mode PgBouncer, repeat the HTTP, job, and switchover checks. Record real R2 authorization and downloaded bytes separately from S3Mock results, and prove database recovery and uploaded-file recovery separately before claiming full Stack recovery.
 
 ## Set the database connection budget
 
-`DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 8.
-Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
-The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
-For standalone runs, pass the value through the process environment.
-Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
+`DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process (defaulting to 8 in this example). Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry as shown above. Because the Stack passes the same `env` to web, jobs, and migration containers, the job container also gets a 2-connection pool. For standalone runs, pass the value through the process environment, and set `WEB_CONCURRENCY=1` if you want one web worker (each additional process opens its own pool).
 
-On four servers, the default 8-connection web and jobs pools allow 64 connections total.
-A rolling release can raise that allowance to 96 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
-A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
-These figures are connection allowances, not measured request throughput.
+On four servers, the default 8-connection web and jobs pools allow 64 connections total, and a rolling release can push that to 96 while old and new web processes overlap. With one app server, a web allowance of 2, and a jobs allowance of 2, steady use is at most 4 connections and a rolling release allows 6. Add other apps, migrations, and system connections before comparing with PostgreSQL's capacity. These figures are connection allowances, not measured request throughput.
 
 ## Production admission check
 
-A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved record.
-The app ran on one app server, with a web allowance of two PostgreSQL connections and a jobs allowance of one.
-Web and jobs used direct multi-host PostgreSQL URLs. Both synthetic seed passes completed against real private R2 storage.
-This admission check does not prove database switchover, silent-primary loss, replica reads, PgBouncer, browser release overlap, or memory sizing.
+A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved record. It ran on one app server with a web allowance of 2 PostgreSQL connections and a jobs allowance of 1, using direct multi-host PostgreSQL URLs, and both synthetic seed passes completed against real private R2 storage. This check doesn't prove database switchover, silent-primary loss, replica reads, PgBouncer, browser release overlap, or memory sizing.
 
 ## Replica aggregate and database disruptions
 
@@ -333,56 +223,34 @@ Run the administrative report command inside the app container with the Stack's 
 replica_report
 ```
 
-The driver accepts the Stack multi-host URL and `target_session_attrs=prefer-standby` directly.
-The command prints `connection_purpose`, `database_server_address`, `is_replica`, and `record_count`.
-The `read` connection uses `DATABASE_READ_URL`. The `write` connection uses `DATABASE_URL`.
-The write connection reports the primary's role and count without changing data.
-A stale aggregate can use the replica. Account sessions, job reservations, and reads after a write keep the primary.
-The command is administrative because the aggregate includes all accounts.
-Do not expose the command as an unauthenticated HTTP endpoint.
+`pgx` accepts the Stack's multi-host URL and `target_session_attrs=prefer-standby` directly. The command prints `connection_purpose`, `database_server_address`, `is_replica`, and `record_count`: the `read` connection uses `DATABASE_READ_URL`, and the `write` connection uses `DATABASE_URL` to report the primary's role and count without changing data. A stale aggregate can safely read from a replica, while account sessions, job reservations, and read-after-write flows stay on the primary. Because the aggregate spans all accounts, treat this command as administrative only and never expose it as an unauthenticated HTTP endpoint.
 
-PgBouncer tracks named prepared statements with `max_prepared_statements = 200`. No prepared-statement change was needed for this example.
+PgBouncer tracks named prepared statements with `max_prepared_statements = 200`, so this example needed no prepared-statement changes.
 
-The shared two-server test on 2026-11-04 ran authenticated writes and reads every second, with queued jobs every five seconds.
-Planned switches to the second server and back recovered without restarting the example's web or job container.
-A silent database traffic drop promoted the standby in 29.64 seconds.
-The initial silent-loss test recovered automatically for ten examples while the old primary stayed isolated.
-Laravel required the connection timeout correction above.
-The failover keeper safely rejoined the returning database as a replica without a manual Postgres restart.
-The system procedure describes permanent replacement but lacks an explicit temporary-isolation return procedure.
+The shared two-server test on 2026-11-04 ran authenticated writes and reads every second alongside queued jobs every five seconds. Planned switches to the second server and back recovered without restarting the web or job container. Under a silent database traffic drop, the standby was promoted in 29.64 seconds; ten of the eleven framework examples recovered automatically while the old primary stayed isolated (Laravel needed a connection-timeout fix). The failover keeper then rejoined the returning database as a replica without a manual Postgres restart, though the system procedure covers permanent replacement rather than a temporary-isolation return.
 
 ## Real R2 upload checks
 
-The production check on 2026-11-04 uploaded a 4,097-byte binary file and a 5 MiB binary file to real Cloudflare R2. Both authenticated downloads matched the original bytes and SHA-256.
-The larger file used this example's 5 MiB limit; it did not test a 20 MiB upload. The limit bounds buffered request memory.
+The production check on 2026-11-04 uploaded a 4,097-byte binary file and a 5 MiB binary file to real Cloudflare R2, and both authenticated downloads matched the original bytes and SHA-256 checksums. The larger file hit this example's 5 MiB limit (which bounds buffered request memory) rather than testing a 20 MiB upload.
 
-The tested client was aws-sdk-go-v2/service/s3. Keep the account-specific `R2_ENDPOINT`, region `auto`, and path-style addressing in `storage.go`.
-Keep `RequestChecksumCalculationWhenRequired` and `ResponseChecksumValidationWhenRequired` in `storage.go`.
-The example proxies private downloads through its authenticated `/documents/{id}` route. It has no presigned-download route.
-These results cover the pinned client and settings, not every checksum algorithm or an untested SDK upgrade.
+The tested client was `aws-sdk-go-v2/service/s3`. Keep the account-specific `R2_ENDPOINT`, region `auto`, path-style addressing, `RequestChecksumCalculationWhenRequired`, and `ResponseChecksumValidationWhenRequired` in `storage.go`. The app proxies private downloads through its authenticated `/documents/{id}` route and has no presigned-download route. These results apply to the pinned client and settings, not every checksum algorithm or an untested SDK upgrade.
 
-The completed live check passed replica reporting directly and through PgBouncer.
-The replica aggregate reached the standby. The writer connection reached the primary.
-Authenticated writes, reads, and background jobs passed through PgBouncer after switches in both directions.
-No web or job container restarted during the successful failover checks.
-All eleven examples recovered while the silently missing primary remained isolated.
-The recovery measurements include proxy health checks and client queues, not only driver reconnect time.
-The procedure's connection reading one day later remains pending.
+The completed live check passed replica reporting both directly and through PgBouncer, routing the replica aggregate to the standby and the writer connection to the primary. Authenticated writes, reads, and background jobs continued through PgBouncer after switches in both directions without restarting any web or job container, and all eleven framework examples recovered while the isolated primary stayed unreachable. Recovery measurements include proxy health checks and client queues rather than driver reconnect time alone. The procedure's next-day connection check remains pending.
 
 ## Browser release overlap and measured memory
 
-This example has no external JavaScript or CSS. A form rendered before the real release still saved a record after it. An independent request read the record back; normal form navigation reloaded the document.
-The fixture has one application page. Its in-page actions do not cover lazy navigation to an additional client route. Test such routes separately when the incoming application has them.
+This example uses no external JavaScript or CSS. A form rendered before the real release still saved a record afterward, an independent request read it back, and normal form navigation reloaded the page. Because this fixture has a single application page, its in-page actions don't cover lazy navigation to another client route; test those routes separately if your app uses them.
 
-The final production memory check on 2026-11-04 used one web worker and one jobs process on the same Debian 13 x86-64 server. It had 1,553 records when sampled. RSS means resident process memory; the numbers include master and worker processes. The warm-idle and observed-load peaks were:
+The final production memory check on 2026-11-04 ran one web worker and one jobs process on the same Debian 13 x86-64 server with 1,553 records loaded. RSS is resident process memory and includes both master and worker processes:
 
 | Process group | Warm idle RSS, MiB | Observed load peak RSS, MiB |
 | --- | ---: | ---: |
 | Web | 20.5 | 35.7 |
 | Jobs | 19.1 | 19.1 |
 
-The sampler read each process group every 100 ms for about 18 seconds. The short load used four read clients and one client that queued twelve reports and uploaded two files at the application limit. The database-disruption workload and test-browser polling were stopped first. All measured processes ran on the same app server, with transaction-mode PgBouncer and the explicit connection limits above.
-For a conservative RAM planning model, reserve 113.1 MiB per app for two peak web generations and one jobs generation, including 25% growth room. With 1 GiB reserved for shared services and 10% of server RAM kept free, that gives 23 such apps in 4 GiB or 121 in 16 GiB. These are RAM-only projections at the measured worker/thread settings, not load-tested app counts. CPU, data growth, and PostgreSQL/PgBouncer capacity can require fewer apps. RSS can count shared pages twice, so this model is conservative. Do not substitute the Stack's CPU-count default for the explicit worker count used here.
+The sampler read each process group every 100 ms for about 18 seconds while four read clients and one client queuing 12 reports and uploading two 5 MiB files ran against the app. The database-disruption workload and test-browser polling were stopped beforehand, and all measured processes ran on the same app server through transaction-mode PgBouncer with the connection limits above.
+
+For a conservative RAM planning model, reserve 113.1 MiB per app - enough for two overlapping peak web generations and one jobs generation, plus 25% growth room. Reserving 1 GiB for shared services and keeping 10% of server RAM free yields 23 such apps in 4 GiB or 121 in 16 GiB. These are RAM-only projections at the measured worker count, not load-tested app counts: CPU, data growth, and PostgreSQL or PgBouncer capacity can tighten the limit. Because RSS can double-count shared pages, the model is conservative; don't swap in the Stack's CPU-count default for the explicit worker count measured here.
 
 For laptop test data, migrate against your local PostgreSQL database and local bucket, then run:
 
@@ -390,6 +258,7 @@ For laptop test data, migrate against your local PostgreSQL database and local b
 APP_ENV=development customer_portal seed-test-data
 ```
 
-`customer_portal seed-test-data --accounts 200000` makes enough invented rows to show slow queries.
-The total defaults to two accounts. Larger totals add accounts and owned records without extra documents or reports.
-Production data stays on production servers. Add a missing data shape to the seed or a test.
+Passing `--accounts 200000` (`customer_portal seed-test-data --accounts 200000`) generates enough invented rows to surface slow queries; the default is 2 accounts, and larger totals add accounts and owned records without extra documents or reports. Production data stays on production servers - add any missing data shape to the seed or a test instead.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

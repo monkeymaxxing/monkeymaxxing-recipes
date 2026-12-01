@@ -13,63 +13,74 @@ vetted_method: live-checkpoint
 
 # Run Nuxt with PostgreSQL
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-Nuxt 4.6.4 uses Nitro 2.13.6's Node server preset. This portal adds PostgreSQL accounts, sessions, migrations and report jobs.
-This example uses Nitro node-server, pg, PostgreSQL tables, bcrypt, the AWS S3 SDK and Node cluster.
-Node 24 is required. Exact dependencies and the copied database helper ship with the app.
+This portal runs Nuxt 4.6.4 on Nitro 2.13.6's `node-server` preset with Node
+24, adding PostgreSQL accounts, sessions, migrations, and report jobs on top of
+`pg`, `bcrypt`, the AWS S3 SDK, and Node `cluster`. The example ships with
+exact pinned dependencies and a copy of the Stack's database helper.
 
-Plain pg cannot consume the Stack's multi-host URL or select a writable database server.
-Every connection goes through the unchanged `lib/pg_with_multiple_database_servers.mjs`.
-The helper selects a server when opening a connection, never for each query.
-Never pass `DATABASE_URL` to pg directly or replace the URL with a fixed primary.
-HTTP reads use the primary for immediate session consistency. `DATABASE_READ_URL` is used only by the explicit replica report command below. HTTP reads stay on the primary.
-No Stack URL or database architecture change is required.
+Plain `pg` doesn't parse the Stack's multi-host `DATABASE_URL` or locate the
+writable primary, so every connection goes through the unchanged
+`lib/pg_with_multiple_database_servers.mjs` helper. It picks the right server
+when opening a connection (never per query), and you should never pass
+`DATABASE_URL` directly to `pg` or hardcode a primary host. HTTP reads stay on
+the primary so sessions and recent writes are visible immediately, while
+`DATABASE_READ_URL` is used only by the explicit replica report command below.
+No Stack URL or database architecture changes are needed.
 
-Each cluster worker defaults to a pool of four connections. `WEB_CONCURRENCY` sets the worker count.
-Budget connections for every app server, both releases during deploy, and separate job processes.
-The helper handles idle and held connection errors without ending the Node process.
-Failed transactions discard their connection. Later requests select the current primary again.
-The app never replays failed HTTP mutations. A lost reply can follow a successful commit.
-Inspect saved records before resubmitting. Queries have a five-second server deadline
-and an eight-second client deadline. Pool checkout also has an eight-second deadline.
-Host TCP keepalive settings still govern silent network failures.
+Each cluster worker defaults to a pool of four connections, with
+`WEB_CONCURRENCY` setting the worker count. Budget connections across every app
+server, both overlapping releases during a deploy, and separate job processes.
+The helper catches idle and held connection errors without crashing Node: failed
+transactions drop their connection, and later requests reconnect to the current
+primary. The app never auto-retries failed HTTP mutations because a commit can
+succeed even if the response is lost - inspect saved records before
+resubmitting. Queries enforce a five-second server deadline and an eight-second
+client deadline (with an eight-second pool checkout deadline), while host TCP
+keepalives govern silent network drops.
 
-Ordered SQL migrations and their ledger commit together under a transaction advisory lock.
-Migration 2 adds records.description with an empty database default, preserving title-only inserts.
-The report queue holds a `FOR UPDATE SKIP LOCKED` row lock through output and completion.
-A killed transaction leaves its report pending. No external broker or dedicated session is needed.
+Ordered SQL migrations and their ledger commit together under a transaction
+advisory lock. Migration 2 adds `records.description` with an empty default so
+older title-only inserts keep working during rollbacks. The report queue holds a
+`FOR UPDATE SKIP LOCKED` row lock until output is written and marked complete,
+so a killed transaction leaves its report pending with no external broker or
+dedicated session needed.
 
-Node cluster starts the web workers. SIGTERM stops accepting requests and drains current work.
-Each web worker allows 25 seconds before forced exit. Job workers finish the current transaction.
-Build with `npm run build`. Nitro writes standalone server output under `.output/server`.
-The image retains `.output/public`, including fingerprinted frontend assets and the portal stylesheet.
-Keep `asset_directory: /app/.output/public` to retain previous-release files.
-The Nitro request plugin in `server/plugins/retained-assets.ts` serves `/_nuxt/` and `/assets/` before the compiled Nitro asset handler.
-`lib/retained-assets.mjs` reads the mounted files for each request instead of consulting a build-time asset list.
-The handler accepts GET and HEAD, detects content types, and rejects dot segments, hidden paths, and escaping symlinks.
-Copy the complete example, including the locked `mime-types` dependency.
-Content-hashed JavaScript and CSS files are cached for a year because content-hashed names never change their bytes.
-Pages and API responses are never cached. The mutable `/_nuxt/builds/latest.json` pointer keeps Nitro's one-second cache policy.
-A live release with changed asset names preserved all 7 old asset URLs with exact bytes and correct content types.
-The origin checks bypassed Cloudflare.
-Nuxt build-update metadata, including mutable `/_nuxt/builds/latest.json`, is outside the content-hashed asset comparison.
+Node `cluster` manages the web workers. On `SIGTERM`, workers stop accepting
+new requests and drain in-flight work for up to 25 seconds before forced exit,
+while job workers finish their current transaction. Running `npm run build`
+writes standalone Nitro output to `.output/server`, and the image keeps
+`.output/public` (including fingerprinted frontend assets and the portal
+stylesheet). Keep `asset_directory: /app/.output/public` so the Stack retains
+the previous release's files across deploys. The Nitro request plugin in
+`server/plugins/retained-assets.ts` serves `/_nuxt/` and `/assets/` ahead of
+Nitro's compiled asset handler, using `lib/retained-assets.mjs` to read mounted
+files directly on each request instead of checking a build-time manifest. The
+retained-assets handler accepts `GET` and `HEAD`, detects content types (keep
+the locked
+`mime-types` dependency when copying the example), and blocks dot segments,
+hidden paths, and escaping symlinks. Content-hashed JavaScript and CSS files are
+cached for a year because their bytes never change for a given filename, pages
+and API responses are never cached, and the mutable `/_nuxt/builds/latest.json`
+pointer keeps Nitro's one-second cache policy. In a live release that changed
+asset names, direct origin checks (bypassing Cloudflare) confirmed all 7 old
+asset URLs still returned exact bytes and content types; mutable build metadata
+like `/_nuxt/builds/latest.json` sits outside that content-hashed comparison.
 
-Sessions use random cookie tokens whose SHA-256 hashes live in PostgreSQL.
-Every mutation requires the exact configured Origin. Secure cookies require public HTTPS.
-No signing secret is needed. The API and home page send `Cache-Control: no-store`.
-This example excludes password recovery, email verification and public abuse controls.
+Sessions store SHA-256 hashes of random cookie tokens in PostgreSQL, so no
+signing secret is needed. Every mutation requires an `Origin` header matching
+the configured origin, `Secure` cookies require public HTTPS, and the API and
+home page both return `Cache-Control: no-store`. Password recovery, email
+verification, and public abuse controls are left out of this example.
 
-The [test record](nuxt-pg/testing.md) separates measured
-isolated checks from remaining live Stack proof.
+See the [test record](nuxt-pg/testing.md) for what passed in isolated tests
+versus what still needs verification on a live Stack.
 
 ## Copy and build
 
-Copy [the app directory](nuxt-pg/) into your app repository.
-Use Node 24 on a Linux build host. Run commands from the copied app directory:
+Copy [the app directory](nuxt-pg/) into your app repository, then run these
+commands from the copied app directory using Node 24 on a Linux build host:
 
 ```sh
 export npm_config_cache="${TMPDIR:-/tmp}/nuxt-portal-npm"
@@ -80,12 +91,12 @@ npm ls pg
 npm ls pg-native
 ```
 
-`npm ls pg` must show one copy of pg 8. `npm ls pg-native` must show an empty tree
-and exits with status 1 when the package is absent. That result is expected.
-Do not install pg-native or another database driver.
+`npm ls pg` must show a single copy of `pg` 8, and `npm ls pg-native` must show
+an empty tree (exiting with status 1 when absent, which is expected). Don't
+install `pg-native` or another database driver.
 
-Keep credentials in your secret store or protected process environment.
-Never commit credential values or store shared credentials in the copied repository.
+Keep credentials in your secret store or protected process environment, and
+never commit secrets or shared credentials into the copied repository.
 
 | Variable | Required value |
 | --- | --- |
@@ -97,42 +108,42 @@ Never commit credential values or store shared credentials in the copied reposit
 | `R2_BUCKET` | Private bucket assigned to this app and environment |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Credentials restricted to the assigned bucket |
 | `APP_ENV` | `development` or `staging` for synthetic seeding |
-| `FIXTURE_PASSWORD` | Runtime seed/check password, 12 to 72 bytes |
+| `FIXTURE_PASSWORD` | Runtime seed and check password, 12 to 72 bytes |
 
-The browser requires HTTPS for the Secure session cookie.
-Direct private HTTP tests explicitly send the cookie.
-All mutations require an `Origin` header exactly equal to `APP_ORIGIN`.
+Browsers require HTTPS to store the `Secure` session cookie (direct private
+HTTP tests send the cookie explicitly), and all mutations require an `Origin`
+header matching `APP_ORIGIN`.
 
-Migrate once, then start web:
+Run migrations once, then start the web server:
 
 ```sh
 bin/portal migrate
 bin/portal web
 ```
 
-In another terminal with the protected environment, run `bin/portal jobs`.
-Open the HTTPS origin to register, manage records, upload private files, and request reports.
-Click **Refresh data and reports** to read completed output.
-The `/healthz` endpoint checks a real database connection.
+In a separate terminal with the same environment, run `bin/portal jobs`. Open
+the HTTPS origin to register, manage records, upload private files, and request
+reports, then click **Refresh data and reports** to view completed output. The
+`/healthz` endpoint verifies a live database connection.
 
-Build the image without database credentials:
+Build the container image without database credentials:
 
 ```sh
 podman build --tag ghcr.io/example/nuxt-portal:REVIEWED_COMMIT .
 ```
 
-Replace `REVIEWED_COMMIT` with the full reviewed app commit.
-The image runs as UID 1000 and defaults to `bin/portal web`.
-The image has no entrypoint, so Stack migration and job commands replace the default command.
-Publish the reviewed image and verify its registry digest before changing server settings.
+Replace `REVIEWED_COMMIT` with the full reviewed commit SHA. The image runs as
+UID 1000 and defaults to `bin/portal web`, with no entrypoint blocking command
+overrides, so Stack migration and job commands replace it directly. Push the
+reviewed image and verify its registry digest before changing any server
+settings.
 
 ## Prove isolated services
 
-Use an empty PostgreSQL 17 database and a separate private test bucket.
-The database role must own its database and tables.
-The test runner needs Python 3 with psycopg 3 installed.
-On Debian, install `python3-venv` before creating the test environment.
-Prepare a separate test virtual environment. Node runs the actual app processes:
+Start with an empty PostgreSQL 17 database (owned by the app's database role)
+and a separate private test bucket. The test runner needs Python 3 with
+`psycopg` 3 (on Debian, install `python3-venv` first), while Node runs the app
+processes themselves. Set up a dedicated test virtual environment:
 
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/nuxt-tests-venv"
@@ -140,63 +151,63 @@ python3 -m venv "${TMPDIR:-/tmp}/nuxt-tests-venv"
 export PIP_CACHE_DIR="${TMPDIR:-/tmp}/nuxt-tests-pip"
 python -m pip install 'psycopg[binary]==3.3.7'
 ```
-No production data or customer credentials belong in this test.
-
-Supply the settings above, including `APP_ENV=staging`.
-Choose two unused ports:
+Never point this test at production data or customer credentials. Export the
+settings above (including `APP_ENV=staging`) and pick two unused ports:
 
 ```sh
 export TEST_WEB_PORTS=8073,8074
 python tests/services.py
 ```
 
-The runner applies migration 1, inserts title-only rows, and runs concurrent migration commands for migration 2.
-The runner seeds twice, starts two web processes, and runs two report workers.
-Checks cover shared sessions, logout revocation, ownership, CRUD, exact document bytes,
-interrupted jobs, and graceful web/job shutdown. Synthetic rows remain for restore inspection.
-Child logs go under `${TEST_LOG_DIR:-/tmp}` and contain no passwords or cookies.
+The runner applies migration 1, inserts title-only rows, and runs concurrent
+migration commands for migration 2. It then seeds twice, starts two web
+processes and two report workers, and checks shared sessions, logout
+revocation, record ownership, CRUD, exact document bytes, interrupted jobs, and
+graceful shutdown. Synthetic rows stay in place for restore inspection, and
+child logs go to `${TEST_LOG_DIR:-/tmp}` without passwords or cookies.
 
-An optional promotion command comes from `TEST_PROMOTE_ARGV`, a JSON command array.
-Use that setting only in an isolated environment where you own every dependent service.
-The command must stop the old primary and promote an existing synchronized standby.
-Keep the host list unchanged. The runner checks the surviving web process and existing session afterward.
-A restart alone does not prove primary selection.
+To test primary promotion as well, set `TEST_PROMOTE_ARGV` to a JSON command
+array - only in an isolated environment where you own every dependent service.
+That command must stop the old primary and promote an existing synchronized
+standby while keeping the host list unchanged; the runner then verifies that
+the surviving web process and existing session keep working. A plain restart
+doesn't prove primary selection.
 
 ## Synthetic staging data
 
-Run `bin/portal seed-test-data` twice before starting workers.
-Seeding requires `APP_ENV=development` or `APP_ENV=staging` and a runtime `FIXTURE_PASSWORD`.
-A rerun preserves saved passwords, records, documents, and jobs.
+Run `bin/portal seed-test-data` twice before starting workers, with
+`APP_ENV=development` or `APP_ENV=staging` and `FIXTURE_PASSWORD` in the
+environment. Reruns preserve existing passwords, records, documents, and jobs.
 
 | Account | Record title | Description | Document | Exact UTF-8 bytes |
 | --- | --- | --- | --- | --- |
 | `barbara@example.com` | Barbara invoice | First synthetic record | `barbara-note.txt` | `Barbara synthetic document` plus LF |
 | `michael@example.com` | Michael invoice | Second synthetic record | `michael-note.txt` | `Michael synthetic document` plus LF |
 
-Each account starts with one record, one document, and one pending report.
-Each completed report contains `record_count=1` plus LF before later CRUD checks add records.
-Sessions store hashed random tokens in PostgreSQL.
-Accounts store bcrypt password hashes.
-Logout deletes the database session, including for requests reaching another app server.
+Each account starts with one record, one document, and one pending report that
+produces `record_count=1` followed by LF before later CRUD checks add more
+records. Sessions store hashed random tokens in PostgreSQL, accounts store
+bcrypt password hashes, and logging out deletes the database session across all
+app servers.
 
-Uploads are private and limited to 8 MiB to bound memory and transfer duration.
-URL-encoded forms are limited to 64 KiB. Multipart requests accept one file and 64 KiB of envelope overhead.
-These limits bound memory and parsing work. Passwords accept 12 to 72 UTF-8 bytes
-because bcrypt uses at most 72 bytes.
-The database stores immutable object keys and SHA-256 checksums.
-A metadata failure can leave an unreferenced object. Reconcile saved keys before deleting any object.
-Never delete an object after an uncertain database commit.
-This hosting example excludes password recovery, email verification, and abuse controls.
-Public use needs ingress login limits.
+To bound memory and parsing work, private uploads are capped at 8 MiB,
+URL-encoded forms at 64 KiB, and multipart requests at one file plus 64 KiB of
+envelope overhead. Passwords accept 12 to 72 UTF-8 bytes because bcrypt uses at
+most 72 bytes. The database stores immutable object keys and SHA-256 checksums:
+if a metadata write fails, it can leave an unreferenced object behind, so
+reconcile saved keys before deleting anything and never delete an object after
+an uncertain commit. Because this example omits password recovery, email
+verification, and abuse controls, add ingress login rate limits before exposing
+it publicly.
 
 ## Prepare an additional Stack app
 
-The coding agent edits the team's systems repository for this section.
-Inventory existing apps, databases, buckets, ports, image tags, and host names first.
-Reserve unused names and ports. The example uses `nuxt_portal` and ports 8019/8020.
-Preserve all existing app entries and image tags.
+The coding agent makes these edits in your team's systems repository. Start by
+listing existing apps, databases, buckets, ports, image tags, and host names,
+then reserve unused names and ports (this example uses `nuxt_portal` and ports
+8019/8020) while leaving every existing app entry and tag untouched.
 
-Add under `vars.apps` in `mmx_project_settings.yml`:
+Add this entry under `vars.apps` in `mmx_project_settings.yml`:
 
 ```yaml
 nuxt_portal:
@@ -229,14 +240,19 @@ nuxt_portal:
       sql: SELECT count(*) = 2 FROM schema_migrations WHERE version IN ('0001_portal.sql', '0002_record_descriptions.sql')
 ```
 
-Create separate private staging and production buckets with scoped keys.
-Leave `R2_BUCKET` out of `env`: the Stack writes it from `production_uploads_r2_bucket`, and on staging01 from `staging_uploads_r2_bucket`, and `every_server` refuses `R2_BUCKET` in `env` or `staging_env`.
-Extend the upload-backup reader's bucket scope and enable uploads backups when needed.
-A database backup does not include uploaded object bytes.
+Create separate private staging and production buckets with scoped keys. Leave
+`R2_BUCKET` out of `env`: the Stack populates it from
+`production_uploads_r2_bucket` (or `staging_uploads_r2_bucket` on `staging01`),
+and `every_server` rejects `R2_BUCKET` in `env` or `staging_env`. Expand the
+upload-backup reader's bucket scope and enable uploads backups where needed,
+since database backups don't include uploaded object bytes.
 
-The setup (`set-up-outside-services`) makes the vault keys `nuxt_portal_database_password` and `nuxt_portal_<VARIABLE>` for each name in `secrets_from_vault`, and with staging01 their `staging_` copies. Nobody adds them by hand. Keep secret values out of Git.
+Running `set-up-outside-services` creates the vault keys
+`nuxt_portal_database_password` and `nuxt_portal_<VARIABLE>` for every name in
+`secrets_from_vault` (plus `staging_` copies when `staging01` exists), so
+nobody adds them by hand. Keep secret values out of Git.
 
-Extend `database_passwords` in production's database role call in `playbooks/every_server.yml`:
+Add the database password to production's database role call in `playbooks/every_server.yml`:
 
 ```yaml
 database_passwords:
@@ -258,25 +274,29 @@ nuxt_portal_R2_ACCESS_KEY_ID: "{{ .secrets.nuxt_portal_R2_ACCESS_KEY_ID }}"
 nuxt_portal_R2_SECRET_ACCESS_KEY: "{{ .secrets.nuxt_portal_R2_SECRET_ACCESS_KEY }}"
 ```
 
-For staging's `app_server` call, keep each left-hand name above.
-Use the corresponding `staging_nuxt_portal_` vault key on each right-hand side.
-`env:` holds production's plain settings. With staging01, `staging_env:` gives staging its own address, as above, and `staging_uploads_r2_bucket` its own bucket; `every_server` refuses staging01 without them.
-Extend the app's mappings in `playbooks/end_connections_that_use_an_old_database_password.yml` using the existing app's pattern.
-The database password and both app secrets need rotation mappings.
+For staging's `app_server` call, keep the same left-hand names above and point
+each right-hand side to the matching `staging_nuxt_portal_` vault key. `env:`
+holds production's plain settings; with `staging01`, `staging_env:` gives
+staging its own origin (as above) and `staging_uploads_r2_bucket` gives it its
+own bucket (`every_server` rejects `staging01` without both). Also add the app's
+rotation mappings to `playbooks/end_connections_that_use_an_old_database_password.yml`
+following the existing app's pattern, covering both the database password and
+app secrets.
 
-In `inventories/servers.yml`, extend `deployed_image_tags.staging`,
-`deployed_image_tags.production`, `public_host_names.staging`, and `public_host_names.production`.
-Every mapping needs a `nuxt_portal` entry.
-Use the reviewed full commit tag and distinct HTTPS host names.
-Create proxied CNAME records to the existing tunnel IDs.
-The inventory renders locally managed tunnel ingress to Caddy.
-Preserve existing routes. The Stack's [Add staging01](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_staging01.md) procedure puts the staging host names behind Cloudflare Access.
-Check that cache rules cover the new host names.
+In `inventories/servers.yml`, add a `nuxt_portal` entry to
+`deployed_image_tags.staging`, `deployed_image_tags.production`,
+`public_host_names.staging`, and `public_host_names.production`, using the
+reviewed full commit tag and distinct HTTPS host names. Create proxied CNAME
+records pointing to the existing tunnel IDs (the inventory renders locally
+managed tunnel ingress to Caddy while keeping existing routes intact). Follow
+the Stack's [Add staging01](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_staging01.md)
+procedure to put staging host names behind Cloudflare Access, and confirm your
+cache rules cover the new host names.
 
-Run `mmx validate` in the systems repository.
-Review the changes before applying `every_server` through the existing procedure.
-The initial configuration can start the new app in every configured environment.
-Read MMX's result before continuing.
+Run `mmx validate` in the systems repository and review the diff before
+applying `every_server` through the existing procedure. Because the initial run
+can start the new app in every configured environment, check MMX's output before
+moving on.
 
 Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for later releases:
 
@@ -284,13 +304,14 @@ Follow `operating_procedures/deploy_and_roll_back_an_app_release.md` for later r
 ./server_management_scripts/run_mmx_on_util01 run deploy --var environment_name=staging
 ```
 
-The deploy affects the environment's configured releases.
-Check every app's requested tag before running a shared-environment deploy.
-Production deployment follows the operating procedure's approval step.
+Because a deploy rolls out every configured release in that environment, check
+every app's requested tag first. Production deploys follow the approval step in
+the operating procedure.
 
 ## Seed, switch, restore, and roll back
 
-On staging only, run the tested image with staging's settings and secrets:
+On staging only, run the seed inside the tested image with staging's settings
+and secrets:
 
 ```sh
 podman run --rm --network host \
@@ -300,9 +321,10 @@ podman run --rm --network host \
   ghcr.io/example/nuxt-portal:REVIEWED_COMMIT bin/portal seed-test-data
 ```
 
-Run the seed twice. Supply the password through the protected process environment.
-Verify exact fixture values and completed reports before further CRUD.
-From a host with application-network access, verify two app servers:
+Run the seed twice with `FIXTURE_PASSWORD` supplied through the protected
+process environment, and check the fixture values and completed reports before
+running CRUD tests. Then verify shared sessions across two app servers from a
+host on the application network:
 
 ```sh
 python3 tests/check_portal.py \
@@ -310,135 +332,189 @@ python3 tests/check_portal.py \
   --origin https://portal.example.com
 ```
 
-Repeat registration, editing, upload, download, reports, and logout in the HTTPS browser.
-Check labels, keyboard navigation, and stylesheet delivery.
-Keep web and job processes running during `switch_database_primary` in each direction.
-Record failed requests, process IDs, and time until a unique new write succeeds.
-Verify sessions, owned files, and jobs afterward. Never blindly replay a failed mutation.
-Repeat through transaction-mode PgBouncer when enabled.
+Walk through registration, editing, file upload and download, reports, and
+logout in a browser over HTTPS, checking field labels, keyboard navigation, and
+stylesheet delivery. Leave web and job processes running during
+`switch_database_primary` in both directions: record failed requests, process
+IDs, and how long it takes until a new write succeeds, then verify sessions,
+owned files, and jobs afterward without blindly replaying failed mutations.
+Repeat these checks through transaction-mode PgBouncer when enabled.
 
-The first restore drill checks only `the_migrations_came_back` before app data exists.
-After seeding, save a manifest of accounts, password hashes, session rows, records,
-object keys/checksums, pending jobs, completed output, and migration versions.
-Compare restored rows to the manifest. Restore objects into an isolated bucket.
-Download every restored reference and compare bytes.
-Record recovery time and distinguish database recovery from whole-system recovery.
+Before any app data exists, the first restore drill checks only
+`the_migrations_came_back`. After seeding, save a manifest of accounts,
+password hashes, session rows, records, object keys and checksums, pending jobs,
+completed output, and migration versions, then compare restored rows against it.
+Restore uploaded objects into an isolated bucket, download every file, and
+compare bytes. Record recovery times, keeping database recovery separate from
+whole-system recovery.
 
-Rollback reuses the previous image while keeping the additive description migration.
-Verify a title-only insert and existing records after rollback.
-Test previous-release asset delivery through the Stack's mounted asset directory.
-Verify the actual running image on every app server.
+Rolling back reuses the previous image while keeping the additive description
+migration in place. Verify title-only inserts, existing records, and
+previous-release asset delivery through the Stack's mounted asset directory,
+and confirm the actual running image on every app server.
 
 ## Move from Vercel or Netlify
 
-Set `nitro.preset` to `node-server`. Run `nuxt build`, not static generation.
-The build keeps server routes and Vue rendering in `.output/`.
-The launcher maps `WEB_CONCURRENCY` to Node cluster workers around the ordinary Node server preset.
-The launcher sets `NITRO_PORT` from `PORT`, so a provider alias cannot override the Stack port.
-Nitro drains HTTP and closes the database pool through the plugin's `close` hook.
-Keep the PostgreSQL/S3 CLI dependencies, migrations and process scripts beside `.output/` in the image.
-Nitro's standalone frontend/server output alone does not include the separate migration and job commands.
+Set `nitro.preset` to `node-server` and run `nuxt build` (not static
+generation) so `.output/` keeps server routes and Vue rendering. The launcher
+maps `WEB_CONCURRENCY` to Node cluster workers around the standard Node preset
+and sets `NITRO_PORT` from `PORT` so no provider alias overrides the Stack port.
+Nitro drains HTTP connections and closes the database pool via the plugin's
+`close` hook. Keep the PostgreSQL and S3 CLI dependencies, migrations, and
+process scripts beside `.output/` in the container image, since Nitro's
+standalone output alone doesn't include separate migration and job commands.
 
-Inventory provider functions, Edge bindings, schedules, image services, authentication, storage and databases before moving.
-Move hosted functions into Node server routes and use the database job command for long work.
-Replace hosted schedules with an explicit scheduler. Move authentication and storage data separately.
-Configure any image service for Node and durable storage before removing the provider binding.
-Never keep user uploads or cross-server sessions in local Nitro storage or process memory.
-An exported frontend alone does not move user accounts or uploaded files.
+Before migrating, inventory every provider function, Edge binding, schedule,
+image service, auth provider, storage bucket, and database. Move hosted
+functions into Node server routes, run long-running work in the database job
+worker, replace hosted schedules with an explicit scheduler, and migrate auth
+and storage separately. Reconfigure any image service to run on Node with
+durable storage before cutting ties with the provider. Never store user uploads
+or cross-server sessions in local Nitro storage or process memory - an exported
+frontend alone doesn't bring user accounts or uploaded files with it.
 
-This fixture renders one Vue page and uses H3 server routes with dynamic no-store responses.
-Incoming apps using route-rule caching, ISR, prerendering, server islands or provider image optimization need separate checks.
-Exclude private responses from shared caches. Test SSR cookies and previous-release frontend asset delivery across two servers.
-Review [Nuxt deployment](https://nuxt.com/docs/4.x/getting-started/deployment) and [Nitro Node deployment](https://nitro.build/deploy/runtimes/node).
+This fixture renders one Vue page and serves dynamic `no-store` H3 routes. If
+your app uses route-rule caching, ISR, prerendering, server islands, or
+provider image optimization, verify those separately: keep private responses out
+of shared caches, and test SSR cookies and previous-release asset delivery
+across two servers. See [Nuxt deployment](https://nuxt.com/docs/4.x/getting-started/deployment)
+and [Nitro Node deployment](https://nitro.build/deploy/runtimes/node) for
+framework details.
 
 ## Set the database connection budget
 
-`DATABASE_POOL_MAX_CONNECTIONS` sets the maximum pool size per process. The example default is 4.
-Set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env` and `database_connections_per_worker_process: 2` in the Stack app entry, as above.
-The Stack gives web, jobs, and migration containers the same `env`, so the job container also allows two connections.
-For standalone runs, pass the value through the process environment.
-Set `WEB_CONCURRENCY=1` to keep one web worker. Each additional process creates another pool.
+`DATABASE_POOL_MAX_CONNECTIONS` caps the pool size per process (default 4). In
+the Stack app entry above, set `DATABASE_POOL_MAX_CONNECTIONS: "2"` under `env`
+and `database_connections_per_worker_process: 2`. Because the Stack passes the
+same `env` to web, jobs, and migration containers, the job container also uses a
+two-connection cap. For standalone runs, pass the variable through the process
+environment, and set `WEB_CONCURRENCY=1` to run a single web worker (each extra
+process opens another pool).
 
-On four eight-CPU servers, the default web concurrency and connection settings allow 144 connections, including jobs.
-A rolling release can raise that allowance to 272 connections because old and new web processes overlap.
-With one app server, web allowance two and jobs allowance two, steady use is at most four connections.
-A release overlapping both web generations allows six. Add other apps, migrations, and system connections before comparing with PostgreSQL capacity.
-These figures are connection allowances, not measured request throughput.
+On four eight-CPU servers, the default concurrency and pool settings allow up to
+144 connections including jobs, and a rolling deploy can push that to 272 while
+old and new web processes overlap. On a single app server with a web cap of two
+and a jobs cap of two, steady-state usage stays at four connections at most,
+rising to six during a rolling release overlap. Add your other apps, migrations,
+and system connections before comparing against PostgreSQL's connection limit.
+Remember that these numbers are connection allowances, not measured request
+throughput.
 
 ## Production admission check
 
-A Stack deployment passed public health, fixture sign-in, record creation, and reading the saved record.
-The app ran on one app server, with a web allowance of two PostgreSQL connections and a jobs allowance of one.
-Web and jobs used direct multi-host PostgreSQL URLs. Both synthetic seed passes completed against real private R2 storage.
-This admission check does not prove database switchover, silent-primary loss, replica reads, PgBouncer, browser release overlap, or memory sizing.
+A Stack deployment passed public health, fixture sign-in, record creation, and
+reading the saved record on one app server, with a web allowance of two
+PostgreSQL connections and a jobs allowance of one. Both web and jobs used
+direct multi-host PostgreSQL URLs, and both synthetic seed passes succeeded
+against real private R2 storage. This admission check doesn't cover database
+switchover, silent-primary loss, replica reads, PgBouncer, browser release
+overlap, or memory sizing.
 
 ## Replica aggregate and database disruptions
 
-Run the administrative report command inside the app container with the Stack's environment file:
+Run the administrative report inside the app container using the Stack's
+environment file:
 
 ```sh
 node scripts/replica_report.mjs
 ```
 
-The existing multi-host helper implements `prefer-standby`. node-postgres alone does not implement multi-host routing.
-The command prints `connection_purpose`, `database_server_address`, `is_replica`, and `record_count`.
-The `read` connection uses `DATABASE_READ_URL`. The `write` connection uses `DATABASE_URL`.
-The write connection reports the primary's role and count without changing data.
-A stale aggregate can use the replica. Account sessions, job reservations, and reads after a write keep the primary.
-The command is administrative because the aggregate includes all accounts.
-Do not expose the command as an unauthenticated HTTP endpoint.
+The multi-host helper implements `prefer-standby`, which `node-postgres` doesn't
+support on its own. The command prints `connection_purpose`,
+`database_server_address`, `is_replica`, and `record_count`: the `read`
+connection uses `DATABASE_READ_URL`, while the `write` connection uses
+`DATABASE_URL` to report the primary's role and count without modifying data.
+Stale aggregate reports can safely hit the replica, whereas account sessions,
+job reservations, and reads right after a write stay on the primary. Because the
+aggregate spans all accounts, treat this as an administrative command and never
+expose it as an unauthenticated HTTP endpoint.
 
-Remove `statement_timeout` and `idle_in_transaction_session_timeout` from node-postgres startup settings. Set statement and lock timeouts with `SET LOCAL` after `BEGIN`. Keep `query_timeout`, which bounds the client request.
+Drop `statement_timeout` and `idle_in_transaction_session_timeout` from
+`node-postgres` startup options (PgBouncer rejects them at login). Set statement
+and lock timeouts with `SET LOCAL` after `BEGIN`, and keep `query_timeout` to
+bound each client request.
 
-The shared two-server test on 2026-11-04 ran authenticated writes and reads every second, with queued jobs every five seconds.
-Planned switches to the second server and back recovered without restarting the example's web or job container.
-A silent database traffic drop promoted the standby in 29.64 seconds.
-The initial silent-loss test recovered automatically for ten examples while the old primary stayed isolated.
-Laravel required the connection timeout correction above.
-The failover keeper safely rejoined the returning database as a replica without a manual Postgres restart.
-The system procedure describes permanent replacement but lacks an explicit temporary-isolation return procedure.
+In the shared two-server disruption test on 2026-11-04 (authenticated reads and
+writes every second, plus queued jobs every five seconds), planned switches to
+the second server and back recovered without restarting either the web or job
+container. A simulated silent database traffic drop promoted the standby in
+29.64 seconds. In the initial silent-loss run across eleven framework examples,
+ten recovered automatically while the old primary stayed isolated (only the
+Laravel example needed a separate connection-timeout fix). Once connectivity
+returned, the failover keeper rejoined the old primary as a replica without a
+manual Postgres restart. Note that the system procedure covers permanent
+replacement rather than temporary-isolation return.
 
 ## Real R2 upload checks
 
-The production check on 2026-11-04 uploaded a 4,097-byte binary file and a 8 MiB binary file to real Cloudflare R2. Both authenticated downloads matched the original bytes and SHA-256.
-The larger file used this example's 8 MiB limit; it did not test a 20 MiB upload. The limit bounds buffered request memory.
+On 2026-11-04, the production check uploaded a 4,097-byte binary file and an
+8 MiB binary file to real Cloudflare R2, and both authenticated downloads
+matched the original bytes and SHA-256 checksums. The larger file hit this
+example's 8 MiB upload limit (set to bound buffered request memory), so a 20 MiB
+upload wasn't tested.
 
-The tested client was @aws-sdk/client-s3 3.1161.0. Keep the account-specific `R2_ENDPOINT`, region `auto`, and path-style addressing in `lib/storage.mjs`.
-The pinned client passed with its checksum defaults. No checksum-calculation override was needed in this run.
-The example proxies private downloads through its authenticated `/documents/{id}` route. It has no presigned-download route.
-These results cover the pinned client and settings, not every checksum algorithm or an untested SDK upgrade.
+The check ran against `@aws-sdk/client-s3` 3.1161.0 with the account-specific
+`R2_ENDPOINT`, region `auto`, and path-style addressing in `lib/storage.mjs`.
+Default checksum settings worked without overrides. Private downloads are
+proxied through the authenticated `/documents/{id}` route rather than presigned
+URLs. These results apply to the pinned SDK and settings, not to every checksum
+algorithm or an untested SDK upgrade.
 
-The completed live check passed replica reporting directly and through PgBouncer.
-The replica aggregate reached the standby. The writer connection reached the primary.
-Authenticated writes, reads, and background jobs passed through PgBouncer after switches in both directions.
-No web or job container restarted during the successful failover checks.
-All eleven examples recovered while the silently missing primary remained isolated.
-The recovery measurements include proxy health checks and client queues, not only driver reconnect time.
-The procedure's connection reading one day later remains pending.
+The full live check also passed replica reporting both directly and through
+PgBouncer, with the aggregate hitting the standby and the writer hitting the
+primary. Authenticated writes, reads, and background jobs continued through
+PgBouncer after switches in both directions, with no web or job container
+restarts. All eleven examples recovered while the unreachable primary stayed
+isolated. Keep in mind that recovery timings include proxy health checks and
+client queues, not just driver reconnect time; the procedure's follow-up
+connection check one day later remains pending.
 
 ## Browser release overlap and measured memory
 
-The fixed example passed two live releases on 2026-11-04. The second release changed asset names.
-All 7 old asset URLs returned HTTP 200 with the original bytes and correct content types from the new origin.
-The signed-in old page saved a record without reloading. An independent authenticated request read the saved record.
-The fixture has one application page. Its in-page actions do not cover lazy navigation to an additional client route. Test such routes separately when the incoming application has them.
+The fixed example passed two live releases on 2026-11-04 where the second
+release changed asset filenames. All 7 old asset URLs still returned HTTP 200
+with matching bytes and content types from the new origin, and a signed-in page
+from the previous build saved a record without reloading (verified by an
+independent authenticated request). Because this fixture has only one page, its
+in-page checks don't cover lazy navigation to another client route - test those
+separately if your app uses them.
 
-The final production memory check on 2026-11-04 used one web worker and one jobs process on the same Debian 13 x86-64 server. It had 1,544 records when sampled. RSS means resident process memory; the numbers include master and worker processes. The warm-idle and observed-load peaks were:
+The final production memory check on 2026-11-04 ran one web worker and one jobs
+process on the same Debian 13 x86-64 server with 1,544 records in the database.
+RSS (resident process memory) includes master and worker processes:
 
 | Process group | Warm idle RSS, MiB | Observed load peak RSS, MiB |
 | --- | ---: | ---: |
 | Web | 145.1 | 242.0 |
 | Jobs | 86.1 | 86.4 |
 
-The sampler read each process group every 100 ms for about 18 seconds. The short load used four read clients and one client that queued twelve reports and uploaded two files at the application limit. The database-disruption workload and test-browser polling were stopped first. All measured processes ran on the same app server, with transaction-mode PgBouncer and the explicit connection limits above.
-For a conservative RAM planning model, reserve 712.9 MiB per app for two peak web generations and one jobs generation, including 25% growth room. With 1 GiB reserved for shared services and 10% of server RAM kept free, that gives 3 such apps in 4 GiB or 19 in 16 GiB. These are RAM-only projections at the measured worker/thread settings, not load-tested app counts. CPU, data growth, and PostgreSQL/PgBouncer capacity can require fewer apps. RSS can count shared pages twice, so this model is conservative. Do not substitute the Stack's CPU-count default for the explicit worker count used here.
+The sampler polled each process group every 100 ms for about 18 seconds while
+four read clients and one client queuing twelve reports and uploading two
+max-size files drove load (with disruption tests and browser polling turned
+off). All processes shared one app server behind transaction-mode PgBouncer with
+the connection limits above.
 
-For laptop test data, migrate against your local PostgreSQL database and local bucket, then run:
+For a conservative RAM budget, reserve 712.9 MiB per app - covering two peak web
+generations during a deploy plus one jobs process and 25% headroom. Setting
+aside 1 GiB for shared services and keeping 10% of server RAM free fits roughly
+3 apps like this in 4 GiB or 19 in 16 GiB. Treat these as RAM-only estimates at
+these exact worker settings, not load-tested limits: CPU, data growth, and
+PostgreSQL or PgBouncer capacity can tighten the ceiling, though RSS can also
+double-count shared pages. Don't swap in the Stack's default CPU-count worker
+setting without recalculating.
+
+For laptop test data, run migrations against your local PostgreSQL database and
+local bucket, then seed:
 
 ```sh
 APP_ENV=development bin/portal seed-test-data
 ```
 
-`bin/portal seed-test-data --accounts 200000` makes enough invented rows to show slow queries.
-The total defaults to two accounts. Larger totals add accounts and owned records without extra documents or reports.
-Production data stays on production servers. Add a missing data shape to the seed or a test.
+To generate enough synthetic rows to surface slow queries, pass a larger count
+such as `bin/portal seed-test-data --accounts 200000`. The default is two
+accounts; larger runs add accounts and owned records without extra documents or
+reports. Keep production data on production servers, and add any missing data
+shapes to the seed or tests instead.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

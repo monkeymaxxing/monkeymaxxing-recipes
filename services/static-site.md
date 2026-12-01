@@ -14,131 +14,124 @@ vetted_method: review-only
 
 # Serve a static site alongside your app
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## When to use this (and when you don't need it)
 
-Use this recipe when you want one plain static site, such as a docs site or
-a marketing site, at its own host name (for example `docs.example.com`),
-next to your app. The site's files live in your systems repository in Git.
-The recipe needs no new server, no new package, and no new account.
+Use this recipe when you want a plain static site - such as docs or a marketing
+site - served at its own host name (like `docs.example.com`) alongside your
+app. The site's files live in Git inside your systems repository, and this
+recipe needs no extra server, package, or account.
 
-You may not need it:
+You may not need it if:
 
-- **Your app can serve its own pages.** A marketing page or a docs page is
-  often one more route or one more folder of assets in the app. That is the
-  simplest choice. It deploys with the app.
-- **Cloudflare Pages.** It builds the site from a Git repository, keeps old
-  versions, and serves it from Cloudflare's own network. Choose it when the
-  site is big, when it changes many times a day, or when a build tool must
-  run on each change. It needs a Cloudflare Pages project and a build
-  setup, and it is not part of your Stack or Solo servers.
+- **Your app can serve its own pages.** Adding a marketing or docs route (or a
+  static folder) directly inside your app is usually simpler and deploys with
+  the app.
+- **Cloudflare Pages fits better.** Cloudflare Pages builds from Git, keeps
+  past versions, and serves from Cloudflare's edge. Pick it if the site is
+  large, changes many times a day, or needs a build pipeline on every edit (it
+  uses a separate Cloudflare Pages project outside your Stack or Solo servers).
 
-Choose this recipe when the site is small, changes now and then, and you
-want it on the servers you already run, behind the tunnel you already have.
+Choose this recipe when the site is small, changes occasionally, and you'd
+rather host it on the servers and tunnel you already run.
 
 ## What it adds and what it costs
 
-- **Servers:** none. The site runs on the servers that already run Caddy and
-  the tunnel connector: the app servers on the Stack (and the load-balancer
-  servers, once you have them), or `solo01` on Solo.
-- **Packages:** the `caddy` package, from the same apt repository that the
-  core uses. The role installs it itself, with the core's own signing key
-  file, so a new or rebuilt server serves the site on its first run. The core
-  names the same repository and package, so the two never disagree. MMX
-  keeps the package from starting its own `caddy.service` while it installs.
-  The site runs as a second, separate Caddy process that serves files.
-- **Services:** one systemd service, `custom-static-site.service`. It serves
-  the folder `/srv/custom_static_site` on `127.0.0.1:8090`, and nothing else.
-- **Files:** a role `roles/custom_static_site/`, one check file
-  `mmwatchdog_checks/custom_static_site.yml`, one fleet stage, and the
-  setting `custom.static_site`.
-- **One edit to a core file.** The tunnel's routes live in the core's
-  `cloudflared_config.yml`, because the core's tunnel is managed from Git and
-  not from Cloudflare's dashboard. The recipe adds one route to that file,
-  above the catch-all line. This is the only core file the recipe changes.
-  The Stack merges upgrades into your files with `--3way`, so the route
-  survives unless an upgrade changes the exact same lines. A Solo upgrade, or
-  a Stack upgrade that does change those lines, can leave a conflict or drop
-  the route. The third check below warns you if the route goes away. Record
-  the edit under `## Custom extensions` in your systems repository's
-  `AGENTS.md`, so the next coding agent knows the file differs from the core.
-- **A tunnel restart.** Any change to `cloudflared_config.yml` restarts
-  `cloudflared` on the server. On a setup with one connector, such as Solo or
-  a Stack with one app server, requests drop for a few seconds. With more
-  servers, the others keep serving. Apply the route change in a quiet hour.
-- **Cost:** $0 a month. The extra Caddy process is small; measure it with
-  `systemctl status custom-static-site.service` on your server.
-- **Ongoing work:** Caddy updates come with the core's security updates, but
-  this service keeps running the old program until it restarts. A reboot, or
-  `systemctl restart custom-static-site.service`, picks up the new program.
-  A new version of your site is a commit and a run of one fleet stage. The
-  run copies the files and leaves Caddy running; it restarts Caddy only when
-  the Caddyfile or the unit changes.
-- **Site size:** the files are copied from Git to each server on every run.
-  A docs or marketing site of a few megabytes suits this. A site of many
-  hundreds of megabytes, such as one with videos, belongs in Cloudflare Pages
-  or in object storage.
-- **Caching:** Cloudflare caches common file types, such as images, scripts,
-  and style sheets, at its edge by default. It does not cache HTML pages
-  unless you add a Cache Rule for the host name at Cloudflare.
+- **Servers:** none. The site runs on whichever servers already run Caddy and
+  the tunnel connector: the app servers (and load-balancer servers, once added)
+  on the Stack, or `solo01` on Solo.
+- **Packages:** `caddy`, installed from the same apt repository and signing key
+  the core uses so a fresh or rebuilt server serves the site on its first run
+  without conflicting with core configuration. MMX prevents the package from
+  starting its default `caddy.service`; the site runs as its own separate Caddy
+  process.
+- **Services:** one systemd unit, `custom-static-site.service`, serving
+  `/srv/custom_static_site` on `127.0.0.1:8090` only.
+- **Files:** a role under `roles/custom_static_site/`, one check file
+  (`mmwatchdog_checks/custom_static_site.yml`), one fleet stage, and
+  `custom.static_site` in project settings.
+- **One edit to a core file:** because the core manages Cloudflare Tunnel
+  routes from Git rather than the Cloudflare dashboard, this recipe adds one
+  route to `cloudflared_config.yml` above the catch-all line.
+  `cloudflared_config.yml` is the only core file touched. Stack upgrades merge
+  with `--3way`, so the route survives
+  unless an upgrade edits the same lines; a Solo upgrade (or a colliding Stack
+  upgrade) can drop it or create a conflict, which the third MMWatchdog check
+  below catches. Note this edit under `## Custom extensions` in your systems
+  repository's `AGENTS.md` so future coding agents know the file differs from
+  core.
+- **A brief tunnel restart:** editing `cloudflared_config.yml` restarts
+  `cloudflared`. With a single tunnel connector (Solo or a single-app-server
+  Stack), traffic drops for a few seconds; with multiple servers, the others
+  keep serving. Apply the route change during a quiet hour.
+- **Cost:** $0 a month. The extra Caddy process has a small footprint - check
+  memory use with `systemctl status custom-static-site.service`.
+- **Ongoing work:** Caddy security updates arrive with core package updates,
+  though this service keeps running the old binary until a reboot or
+  `systemctl restart custom-static-site.service`. Publishing new site content
+  is just a commit and running one fleet stage (updating files alone doesn't
+  restart Caddy; only Caddyfile or unit changes do).
+- **Site size:** MMX syncs files from Git to each server on every run, which
+  works well for a few megabytes of docs or marketing pages. For hundreds of
+  megabytes (such as video-heavy sites), use Cloudflare Pages or object storage
+  instead.
+- **Caching:** Cloudflare caches common static assets (images, scripts,
+  stylesheets) at the edge by default, but won't cache HTML unless you add a
+  Cloudflare Cache Rule for the host name.
 
 ## Data, security, and backups
 
-- **Stateless.** The service keeps no data. The site's files are in your
-  systems repository, and a rebuilt server gets them on its next run. There
-  is nothing to back up beyond the repository, and no restore to prove.
-- **No open port.** Caddy listens on `127.0.0.1:8090` only. The tunnel
-  connector that the core already runs carries web requests in from
-  Cloudflare, so no server gets a public web port. The recipe adds no
-  firewall rule and no WireGuard connection.
-- **Hardened service.** `custom-static-site.service` runs with
-  `DynamicUser=yes`, so it has no account of its own and cannot write
-  anywhere except its own state folder. It sets `NoNewPrivileges=yes`,
-  `ProtectSystem=strict`, `ReadOnlyPaths=/srv/custom_static_site`, and drops
-  every Linux capability except the one that Caddy's packaged binary
-  carries (`CAP_NET_BIND_SERVICE`, which the service never uses, because the
-  port is above 1024). The site files are owned by `root`, so the service
-  cannot change them. Caddy's admin interface is switched off.
-- **No secret.** The recipe adds no secret to the vault. Nothing in the site's
-  folder should be secret: the whole folder is public.
-- **MMWatchdog checks added**, in the check group `custom_static_site` (it
-  uses underscores only, so the triage agent can run it):
-  1. `static_site_file_server_runs`: systemd reports the service as active.
-  2. `static_site_answers_on_loopback`: `http://127.0.0.1:8090/` answers 200.
-  3. `static_site_public_address_answers`: the public address
-     answers 200 through Cloudflare, and the page holds the text from your
-     `index.html` (`response_body_contains`), so an empty 200 never passes.
-     It also fails when the route or the DNS record is missing, such as after
-     an upgrade overwrote the route.
-  All three send a `warn` alert. Change `alert_severity` to `sos` to be woken.
+- **Stateless.** Nothing is stored on the server beyond the synced files from
+  your systems repository, so rebuilt servers pick them up automatically with
+  no separate backup or restore drill required.
+- **No open port.** Caddy binds only to `127.0.0.1:8090`, and the existing
+  `cloudflared` tunnel forwards public requests from Cloudflare. No firewall
+  rule or WireGuard link is added.
+- **Hardened service.** `custom-static-site.service` runs under
+  `DynamicUser=yes` (no dedicated user account, writable only to its own state
+  directory) with `NoNewPrivileges=yes`, `ProtectSystem=strict`,
+  `ReadOnlyPaths=/srv/custom_static_site`, Caddy's admin API disabled, and
+  every Linux capability dropped except `CAP_NET_BIND_SERVICE` (carried by
+  Caddy's packaged binary, though unused on ports above 1024). Site files are
+  owned by `root`, so the service can't modify them.
+- **No secrets.** Nothing is added to the vault, and nothing inside the site
+  folder should be secret since the whole directory is public.
+- **MMWatchdog checks added** under `custom_static_site` (underscores only so
+  the triage agent can run it):
+  1. `static_site_file_server_runs`: verifies the systemd unit is active.
+  2. `static_site_answers_on_loopback`: verifies `http://127.0.0.1:8090/`
+     returns HTTP 200.
+  3. `static_site_public_address_answers`: verifies the public HTTPS URL
+     returns HTTP 200 through Cloudflare and includes expected text from
+     `index.html` (`response_body_contains`), catching empty 200 responses,
+     missing DNS records, or dropped tunnel routes after an upgrade.
+
+  All three send `warn` alerts by default; change `alert_severity` to `sos` if
+  you want to be woken for them.
 
 ## Apply steps
 
-This recipe touches none of the vault's keys, `sudoers`, `ssh/`, or the files
-that the Stack's systems desk update (`ssh desk01-update`) watches. It changes
-one core file, as the section above says: the coding agent tells the person so
-before it starts.
+This recipe doesn't touch vault keys, `sudoers`, `ssh/`, or files watched by the
+Stack's systems desk update (`ssh desk01-update`). Because it edits one core
+file (`cloudflared_config.yml`), the coding agent tells the person before
+starting.
 
-The coding agent adapts these values to the team's system:
+Values the coding agent adapts to the team's system:
 
-- `docs.example.com` is the host name. Use a host name in a domain that is
-  already at Cloudflare, and not one that an app already uses.
-- `8090` is the port on `127.0.0.1`. Use another port above 1024 when
-  something else on the server already uses 8090 or the range of the app
-  ports, which are close to 8001 and 8002.
-- On the Stack, the stage follows the core's tunnel stage: it runs on the
-  `app_servers` until `tunnel_connector_and_caddy_run_only_on_the_load_balancer_servers`
-  is `true`, and on the `load_balancer_servers` always. During a move to load
-  balancers, both pools serve the site. Each pool that serves it also needs
+- `docs.example.com`: a host name in a domain already on Cloudflare that isn't
+  used by an existing app.
+- `8090`: the loopback port on `127.0.0.1`. Pick another port above 1024 if
+  something already uses 8090 or overlaps the app ports (8001, 8002, and up).
+- On the Stack, the stage mirrors the core's tunnel stage: it runs on
+  `app_servers` while `tunnel_connector_and_caddy_run_only_on_the_load_balancer_servers`
+  is `false`, and always on `load_balancer_servers`. During a transition to
+  load balancers, both pools serve the site, and each serving pool needs
   `custom_static_site.yml` in its `mmwatchdog_check_files` (step 5).
 
 Make these changes in the systems repository.
 
 **1. The settings.** In `mmx_project_settings.yml`, replace `custom: {}` with
-the block below. When `custom:` already has other keys, add only the
-`static_site:` key under it.
+the block below (or add only `static_site:` if `custom:` already has other
+entries).
 
 ```yaml
   custom:
@@ -343,26 +336,24 @@ On Solo, in `playbooks/solo_server.yml`:
           listen_port: "{{ .vars.custom.static_site.listen_port }}"
 ```
 
-**Moving the Stack to load-balancer servers.** While
+**Moving the Stack to load-balancer servers:** While
 `tunnel_connector_and_caddy_run_only_on_the_load_balancer_servers` is `false`,
-the stage serves the site on the app servers. When you add load-balancer
-servers, the stage also serves it there, so both pools answer during the
-move. When you set the flag to `true`, the stage stops selecting the app
-servers, and the service on them keeps running with nothing to feed it. Once
-the load-balancer servers carry the requests, run the removal stage from
-"Clean removal" once with `nodes: app_servers`, then delete that stage. Add
-`custom_static_site.yml` to the `load_balancer_servers` check list and take it
-out of the `app_servers` list in the same commit.
+this stage serves the site on `app_servers`. When you add load-balancer
+servers, both pools serve it during the transition. Once you flip that flag to
+`true`, the stage stops targeting `app_servers`, leaving the old service idle
+there - run the removal stage from "Clean removal" once with
+`nodes: app_servers`, delete that removal stage, and move
+`custom_static_site.yml` from `app_servers`'s check list to
+`load_balancer_servers`'s check list in the same commit.
 
-**5. The checks.** Create `mmwatchdog_checks/custom_static_site.yml`. MMX
-renders it on each server. Then append `custom_static_site.yml` to the
-end of the `mmwatchdog_check_files` list that already exists. Never replace
-the list: other custom check packs may be in it.
+**5. The checks.** Create `mmwatchdog_checks/custom_static_site.yml`, then
+append `custom_static_site.yml` to your existing `mmwatchdog_check_files` list
+without replacing other entries:
 
-- Stack: in `inventories/servers.yml`, in the group `app_servers` (and in
-  `load_balancer_servers`, once it has servers), append it. A default list
-  then reads `mmwatchdog_check_files: [every_server.yml, app_servers.yml, custom_static_site.yml]`.
-- Solo: in `mmx_project_settings.yml`, append it. A default list then reads
+- **Stack:** in `inventories/servers.yml`, under `app_servers` (and
+  `load_balancer_servers`, once added), so a default list becomes
+  `mmwatchdog_check_files: [every_server.yml, app_servers.yml, custom_static_site.yml]`.
+- **Solo:** in `mmx_project_settings.yml`, so a default list becomes
   `mmwatchdog_check_files: [every_server.yml, postgres_and_backups.yml, apps_and_tunnel.yml, custom_static_site.yml]`.
 
 ```yaml
@@ -410,23 +401,21 @@ route above the catch-all line `- service: http_status:404`:
     service: http://127.0.0.1:8090
 ```
 
-The host name and the port are written here as they are, so they must match
-`host_name` and `listen_port` in step 1. A mismatch makes the third check
-fail. The route goes through the same tunnel as your apps, so the people who
-use it never see a server address. On the Stack, the same file also serves
-`staging01`'s tunnel. There the route points at a port where nothing
-listens, but no DNS record points at it, so it does no harm.
+Match `hostname` and the port in `service` to `host_name` and `listen_port`
+from step 1, or the third check will fail. Because requests travel through the
+same tunnel as your apps, visitors never see a server IP. On the Stack, this
+same file also configures `staging01`'s tunnel, where nothing listens on port
+8090 - with no DNS record pointing there, that unused route is harmless.
 
-**7. The DNS record at Cloudflare.** Add a proxied CNAME record for the host
-name, to the same tunnel that your app uses:
-`docs` → `TUNNEL_ID.cfargotunnel.com`, with "Proxied" on. Make it the same way
-the setup made the DNS record of your app's host name. Never use an
-address of a server. Tell the person first: this adds a public address, which
-works only after the next step has run.
+**7. The DNS record at Cloudflare.** Add a proxied CNAME record pointing the
+host name at your app's tunnel (`docs` -> `TUNNEL_ID.cfargotunnel.com`, with
+"Proxied" enabled), the same way setup created your app's DNS record. Never
+point it directly at a server IP, and tell the person before adding a new
+public hostname (it won't resolve to the site until the next step runs).
 
 **8. Record it.** Save this recipe as `custom_recipes/static-site.md` with
-`source_url`, `source_commit`, and `applied_on` at the top. Add an entry to
-`custom_extensions:` in your checklist file:
+`source_url`, `source_commit`, and `applied_on` at the top, and add an entry
+under `custom_extensions:` in your checklist file:
 
 ```yaml
 custom_extensions:
@@ -440,26 +429,24 @@ custom_extensions:
     verification: "The four steps of the Verification check section passed."
 ```
 
-Replace `<SHA>` with the full commit you read and the date with the UTC date of
-the applying commit. Also add one line under `## Custom extensions` in your
-systems repository's `AGENTS.md`: this recipe edits `cloudflared_config.yml`,
-a core file.
+Replace `<SHA>` with the full commit you read and set `applied_on` to the UTC
+date of your applying commit. Also note under `## Custom extensions` in your
+systems repository's `AGENTS.md` that this recipe edits the core
+`cloudflared_config.yml` file.
 
-Then follow your `AGENTS.md`: run `mmx validate`, commit, publish, run
-`mmx dryrun`, and run. On the Stack, run `every_server`:
-`./server_management_scripts/run_mmx_on_util01 run every_server`. On Solo, run
-`mmx run solo_server`. To publish a new version of the site later, change the
-files in `roles/custom_static_site/files/site/`, commit, publish, and run
+Next, follow your `AGENTS.md`: run `mmx validate`, commit, push, run
+`mmx dryrun`, and apply (`./server_management_scripts/run_mmx_on_util01 run every_server`
+on the Stack, or `mmx run solo_server` on Solo). To publish site updates later,
+edit files in `roles/custom_static_site/files/site/`, commit, push, and run
 `./server_management_scripts/run_mmx_on_util01 run every_server --only-fleet-stages custom_static_site`
-(Solo: `mmx run solo_server --only-fleet-stages custom_static_site`). A change
-to the site files alone does not restart Caddy.
+(or `mmx run solo_server --only-fleet-stages custom_static_site` on Solo);
+changing site files alone doesn't restart Caddy.
 
 ## Verification check
 
-Run these on a server that runs the site (an app server on the Stack, or
-`solo01` on Solo). On the Stack, use
-`./server_management_scripts/run_mmx_on_util01 run-command --nodes app_servers -- COMMAND`.
-On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
+Run these checks on a server hosting the site (`app_servers` on the Stack via
+`./server_management_scripts/run_mmx_on_util01 run-command --nodes app_servers -- COMMAND`,
+or `solo01` on Solo via `mmx run-command --nodes solo_server -- COMMAND`).
 
 1. **Only the loopback address listens:**
 
@@ -506,17 +493,16 @@ On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
 
 ## Clean removal
 
-Remove everything, in this order, so no alert fires while it goes.
+Remove each piece in this order so no alert fires mid-removal:
 
-1. **Remove the public side first.** Delete the proxied CNAME record for
-   the host name at Cloudflare. Remove the route (the `hostname:` line and
-   the `service:` line, and their comment) from `cloudflared_config.yml`.
-   That restarts `cloudflared`, as the route did when you added it.
-2. **Swap the stage for a removal stage.** In the `# --- Custom extensions ---`
-   block, replace the `custom_static_site` stage with this stage. On Solo,
-   write `nodes: solo_server` and `on_node_failure: stop_run`. To remove the
-   site only from the app servers after a move to load-balancer servers, write
-   `nodes: app_servers`.
+1. **Remove the public side first.** Delete the proxied CNAME record at
+   Cloudflare, then remove the `hostname:` and `service:` route lines (and
+   their comment) from `cloudflared_config.yml` (which restarts `cloudflared`,
+   just like adding the route did).
+2. **Swap the stage for a removal stage.** In `# --- Custom extensions ---`,
+   replace `custom_static_site` with the stage below (use `nodes: solo_server`
+   and `on_node_failure: stop_run` on Solo, or `nodes: app_servers` if you're
+   only cleaning up app servers after moving to load balancers).
 
    ```yaml
      - id: remove_the_custom_static_site
@@ -552,22 +538,24 @@ Remove everything, in this order, so no alert fires while it goes.
              also_delete_everything_inside: true
    ```
 
-   The stage leaves the `caddy` package and its apt repository in place: the
-   core installs both on the same servers.
-3. **Remove the checks.** Remove `custom_static_site.yml` from each
-   `mmwatchdog_check_files` list that you appended it to in step 5, and keep
-   the other entries. MMX then removes the check group from each server.
-   Delete `mmwatchdog_checks/custom_static_site.yml`.
-4. **Remove the settings.** Delete the `static_site:` key under `custom:`.
-   When it was the only key, write `custom: {}` again.
-5. **Run it.** Commit, publish, and run `every_server` (Solo:
-   `solo_server`). Check that `systemctl status custom-static-site.service`
-   says the unit could not be found, and that `ls /srv/custom_static_site
-   /var/lib/custom-static-site /var/lib/private/custom-static-site` fails on
-   each server.
-6. **Delete the rest in a second commit.** Remove the
-   `remove_the_custom_static_site` stage, the folder
-   `roles/custom_static_site/`, `custom_recipes/static-site.md`, the
-   `static-site` entry of `custom_extensions:`, and the note about the route
-   under `## Custom extensions` in `AGENTS.md`. Run `mmx validate`, commit, and
-   publish. The system is then the same as before.
+   This stage leaves the `caddy` package and its apt repository in place since
+   the core uses both on these servers.
+3. **Remove the checks.** Remove `custom_static_site.yml` from every
+   `mmwatchdog_check_files` list where you added it in step 5 (keeping all
+   other entries), then delete `mmwatchdog_checks/custom_static_site.yml`. MMX
+   removes the check group on the next run.
+4. **Remove the settings.** Delete `static_site:` under `custom:`, restoring
+   `custom: {}` if it was the only key.
+5. **Apply and verify.** Commit, push, and run `every_server` (or `solo_server`
+   on Solo). Confirm `systemctl status custom-static-site.service` reports the
+   unit wasn't found and `ls /srv/custom_static_site /var/lib/custom-static-site /var/lib/private/custom-static-site`
+   fails on every server.
+6. **Clean up the remaining files in a second commit.** Remove the
+   `remove_the_custom_static_site` stage, `roles/custom_static_site/`,
+   `custom_recipes/static-site.md`, the `static-site` entry in
+   `custom_extensions:`, and the `cloudflared_config.yml` note under
+   `## Custom extensions` in `AGENTS.md`. Run `mmx validate`, commit, and push
+   - the system is now back to its original state.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

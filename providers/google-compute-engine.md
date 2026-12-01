@@ -13,56 +13,61 @@ vetted_method: script-tests
 
 # Google Compute Engine
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-Compute Engine calls a server an **instance**, a size a **machine type**, and a location a **zone**, such as
-`europe-west4-a` in the Netherlands. Follow the shared
+Compute Engine calls a server an **instance**, a server size a **machine type**,
+and a location a **zone** (such as `europe-west4-a` in the Netherlands). Follow
+the shared
 [script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts),
 [enrollment contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#enroll-a-server-before-the-first-mmx-run),
-and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup). Use a dedicated Google Cloud project for the system, so its
-credentials reach nothing else.
+and [initial setup](https://github.com/monkeymaxxing/monkeymaxxing-stack/tree/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup).
+Use a dedicated Google Cloud project for this system so its credentials can't
+reach anything else.
 
 ## The provider's web console
 
-The person sees the servers in the Google Cloud console, at the VM instances list:
-<https://console.cloud.google.com/compute/instances>, with the system's project selected at the top.
+You can view the servers in the Google Cloud console under VM instances at
+<https://console.cloud.google.com/compute/instances>, with this system's
+project selected at the top.
 
 ## Credentials on the systems desk
 
-Google Cloud takes a short-lived access token, which a program makes from a service account's key, not a fixed
-token in a header. The desk's
-**API proxy** does that: it listens on `http://127.0.0.1:8081/`, the same address as
-at the other providers, makes an access token from the key, keeps it until a minute before it expires, adds it
-to each request, and sends the request to Compute Engine. The coding agent uses the credential without
-reading it.
+Unlike providers that take a static header token, Google Cloud requires a
+short-lived access token generated from a service account key. The desk's
+**API proxy** handles that: listening on `http://127.0.0.1:8081/` (the same
+local address used for other providers), it mints an access token from the key,
+caches it until one minute before expiry, attaches it to each request, and
+forwards the request to Compute Engine. Your coding agent uses the proxy
+without ever seeing the key.
 
-Set both settings in `mmx_project_settings.yml`:
+Set both options in `mmx_project_settings.yml`:
 
 ```yaml
 systems_desk_provider_api_url: https://compute.googleapis.com/compute/v1/
 systems_desk_provider_api_authentication: google_cloud_service_account_tokens
 ```
 
-A Google Cloud credential is a service account's **key file**, JSON that Google gives once.
-`SERVER_PROVIDER_API_TOKEN` holds the file's text in base64, on one line. The proxy asks Google for tokens with
-two scopes only: Compute Engine's (`https://www.googleapis.com/auth/compute`) and the price catalog's
-read-only scope (`https://www.googleapis.com/auth/cloud-billing.readonly`); the service account's roles decide
-what the token may do inside them. Paths under `http://127.0.0.1:8081/cloudbilling/` go to the price catalog,
-`https://cloudbilling.googleapis.com/`; every other path goes to Compute Engine.
+A Google Cloud credential is a service account **key file** - a JSON file
+Google lets you download once. `SERVER_PROVIDER_API_TOKEN` stores that JSON
+base64-encoded on a single line. The proxy requests tokens with only two
+scopes: Compute Engine (`https://www.googleapis.com/auth/compute`) and read-only
+pricing (`https://www.googleapis.com/auth/cloud-billing.readonly`), while the
+service account's IAM roles control what the token can actually do. Requests
+under `http://127.0.0.1:8081/cloudbilling/` route to
+`https://cloudbilling.googleapis.com/`; all other paths route to Compute Engine.
 
 ### The person's credential
 
-The person does the project's one-time steps in the Google Cloud console, with their own Google login, and in
-**Cloud Shell**, the console's browser terminal, which has Google's `gcloud` already: nothing is installed on
-the laptop.
+Complete the one-time project setup in the Google Cloud console using your own
+Google login and **Cloud Shell** (the console's browser terminal, which already
+includes `gcloud`, so nothing needs to be installed on your laptop):
 
-1. The person makes the Google Cloud account, saves the login and its two-step codes in the team's password
-   manager, creates the project, links a billing account, and gives the coding agent the project's ID, such as
-   `example-systems-123456`. The ID is not a secret; the coding agent writes it at the top of the provider
-   scripts as `google_project_id`.
-2. In Cloud Shell, the person turns on the two APIs the scripts use and makes their own service account,
-   named after them, with the roles Compute Instance Admin (v1) and Compute Security Admin, and its key:
+1. Create the Google Cloud account, save the login and two-step recovery codes
+   in your team's password manager, create a dedicated project, link a billing
+   account, and give your coding agent the project ID (such as
+   `example-systems-123456`). The project ID isn't secret; your agent writes it
+   at the top of the provider scripts as `google_project_id`.
+2. In Cloud Shell, enable the two APIs the scripts use, create a personal
+   service account named after your desk account with the roles Compute
+   Instance Admin (v1) and Compute Security Admin, and generate its key file:
 
    ```sh
    gcloud services enable compute.googleapis.com cloudbilling.googleapis.com --project=PROJECT_ID
@@ -74,48 +79,54 @@ the laptop.
    gcloud iam service-accounts keys create alex-systems-desk.json --iam-account=alex-systems-desk@PROJECT_ID.iam.gserviceaccount.com
    ```
 
-   with the person's desk account name in place of `alex`. Reason for the role: it creates, powers and deletes
-   servers and their disks and reads the images, and its `compute.instances.delete` reaches every server of the
-   project, which is why the project holds nothing else. Reason for Compute Security Admin: Compute Instance
-   Admin (v1) cannot create or delete firewall rules, and the network's WireGuard rule
-   ([Sizes, network and quotas](#sizes-network-and-quotas)) needs both. When the key's creation is refused because of the
-   organization policy `iam.disableServiceAccountKeyCreation`, an administrator of the organization turns the
-   policy off for this project first.
-3. The person downloads the key file from Cloud Shell (**More**, **Download**), and gives its path to the
-   laptop key command below. You move the key to the desk right after the bootstrap.
+   Replace `alex` with your desk account name. Compute Instance Admin (v1)
+   covers creating, powering, and deleting servers and disks plus reading
+   images; because `compute.instances.delete` applies project-wide, keep this
+   project dedicated to one system. Compute Security Admin is required so your
+   agent can create and delete the VPC firewall rules for WireGuard
+   ([Sizes, network and quotas](#sizes-network-and-quotas)), which Compute
+   Instance Admin (v1) can't manage. If your organization policy
+   `iam.disableServiceAccountKeyCreation` blocks key creation, an org admin
+   must disable it for this project first.
+3. Download the key file from Cloud Shell (**More**, **Download**) and pass its
+   path to the laptop key command below. You will move the key to the desk
+   right after bootstrap.
 
-4. To replace the credential later, the person runs
+4. To replace the credential later, run
    `ssh -t desk01 set-up-outside-services personal-token server-provider --server-listing-path 'projects/PROJECT_ID/aggregated/instances?maxResults=1'`.
-   The command asks for the key file's whole text at one hidden prompt: in Cloud Shell the person runs
-   `cat alex-systems-desk.json` and pastes everything from `{` to `}`. It checks the key with a listing of the
-   project's servers, and only then writes `/etc/systems-desk/provider-api-signing-credential.json`, root:root,
-   mode `0600`, restarts the API proxy, and checks the same listing through `http://127.0.0.1:8081/`. When a
-   check fails, the proxy keeps its old credential. Then the person deletes the key file in Cloud Shell and on the laptop:
-   `rm alex-systems-desk.json`.
+   The command prompts once (hidden) for the full key file JSON: run
+   `cat alex-systems-desk.json` in Cloud Shell and paste everything from `{` to
+   `}`. The command verifies the key by listing the project's servers before
+   writing `/etc/systems-desk/provider-api-signing-credential.json` (`root:root`, mode
+   `0600`), restarting the API proxy, and re-running the listing through
+   `http://127.0.0.1:8081/`. If a check fails, the proxy keeps its previous
+   credential. Once it succeeds, delete the key file in Cloud Shell and on your
+   laptop (`rm alex-systems-desk.json`).
 
 ### The laptop key command
 
-The values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
+Values for [The laptop key command](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/provider_guides/README.md#the-laptop-key-command):
 
 - **Script:** `~/example-setup/enter-the-google-key`.
-- **Values:** one, the service account's **key file**. A key file is many lines long, so the script asks for the downloaded file's path, such as `~/Downloads/alex-systems-desk.json`, which is not a secret, instead of a hidden paste. After the key file is saved, the script deletes the downloaded file and says so.
-- **Shape:** JSON with `"type": "service_account"`, a `private_key` and a `client_email`.
-- **Read-only call:** a listing of the project's servers, with the guide's `google_instances` function below, and the key in the script's memory only.
-- **Key file line:** the key file's text in base64, on one line, as `openssl base64 -A` writes it.
+- **Values:** one - the service account **key file**. Because the JSON spans many lines, the script asks for the downloaded file path (such as `~/Downloads/alex-systems-desk.json`, which isn't secret) instead of a hidden paste, then deletes the downloaded file once saved and confirms it did so.
+- **Shape:** JSON containing `"type": "service_account"`, `private_key`, and `client_email`.
+- **Read-only call:** list the project's servers using the `google_instances` function below, keeping the key in memory only.
+- **Key file line:** the key file text base64-encoded on one line (as `openssl base64 -A` outputs).
 
-
-The proxy forwards each request only to Compute Engine's address and the price catalog's, refuses a whole
-address in place of a path, and a path with `..`, and passes a redirect back without following it. It sends
-the signed request for a token only to `https://oauth2.googleapis.com/token`, and refuses a key file that names
-another token address.
+The proxy only forwards requests to Compute Engine and the Cloud Billing
+catalog. It rejects full URLs or `..` path segments, returns redirects without
+following them, sends signed token requests only to
+`https://oauth2.googleapis.com/token`, and rejects key files specifying any
+other token URL.
 
 ### util01's credential
 
-`util01` creates, lists, powers off and destroys servers with its own service account, which belongs to the
-project and not to a person: the weekly restore drill creates and destroys `restore01`, the daily leftover check
-lists the servers, and the triage agent's server replacements run the same scripts there. The person makes a
-custom role with exactly the permissions the scripts use, and the service account with that role, in Cloud
-Shell:
+`util01` creates, lists, powers off, and destroys servers using its own
+project-level service account rather than a person's account. That account
+powers the weekly restore drill (creating and destroying `restore01`), the
+daily leftover-server check, and the triage agent's server replacements. Create
+a custom role with only the permissions the scripts need, along with the
+service account and key, in Cloud Shell:
 
 ```sh
 gcloud iam roles create util01CreatesAndDestroysServers --project=PROJECT_ID \
@@ -127,79 +138,97 @@ gcloud projects add-iam-policy-binding PROJECT_ID --role=projects/PROJECT_ID/rol
 gcloud iam service-accounts keys create util01-restore-drill.json --iam-account=util01-restore-drill@PROJECT_ID.iam.gserviceaccount.com
 ```
 
-`set-up-outside-services secrets` asks for the key file's whole text at one hidden prompt (`cat
-util01-restore-drill.json` in Cloud Shell, then paste), saves it in base64 in the vault as
-`util01_provider_api_token`, and the person deletes the file. The restore drill and the leftover check already
-give that key to the scripts as `SERVER_PROVIDER_API_TOKEN`, so `util01` needs no other setting and no program
-beyond Debian's `curl` and `openssl` and the Stack's `jq`.
+Run `set-up-outside-services secrets` and paste the full JSON at the hidden
+prompt (`cat util01-restore-drill.json` in Cloud Shell), then delete the file.
+The command saves it base64-encoded in the vault as
+`util01_provider_api_token`. Because the restore drill and leftover check
+already pass that vault key to the scripts in `SERVER_PROVIDER_API_TOKEN`,
+`util01` needs no extra config and no tools beyond Debian's `curl` and
+`openssl` plus the Stack's `jq`.
 
 | Permission | Why `util01` needs it |
 | --- | --- |
-| `compute.instances.list` | List servers, every zone in one listing |
-| `compute.instances.create`, `compute.disks.create`, `compute.images.useReadOnly` | Create a server with its boot disk from the system's image |
-| `compute.instances.setMetadata`, `compute.instances.setLabels` | Give the new server its first-boot data, SSH key and `stack-system-id` label |
-| `compute.subnetworks.use`, `compute.subnetworks.useExternalIp` | Put the new server on the network with a public IPv4 address |
-| `compute.zoneOperations.get` | Wait for the create to finish |
-| `compute.instances.stop` | Power a failed server off, for the triage agent's replacements |
+| `compute.instances.list` | List servers across every zone in one call |
+| `compute.instances.create`, `compute.disks.create`, `compute.images.useReadOnly` | Create a server and boot disk from the system's image |
+| `compute.instances.setMetadata`, `compute.instances.setLabels` | Pass first-boot data, SSH keys, and the `stack-system-id` label |
+| `compute.subnetworks.use`, `compute.subnetworks.useExternalIp` | Attach the new server to the network with a public IPv4 address |
+| `compute.zoneOperations.get` | Wait for instance creation to finish |
+| `compute.instances.stop` | Power off a failed server during triage-agent replacements |
 | `compute.instances.delete` | Destroy a server |
 
-The names are Google's, from [Create and start a VM instance](https://docs.cloud.google.com/compute/docs/instances/create-start-instance)
-("Required permissions") and the [Compute Engine API reference](https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances).
-A custom role is the smallest scope Compute Engine offers here: `util01` can power off and destroy any server of
-the project, which holds only this system. The price request reads Google's public price catalog, which needs
-no IAM permission, only the project's Cloud Billing API turned on (step 2 above). A team whose `util01` service
-account has an older role adds the missing permissions to it in IAM (**Roles**, the role, **Edit role**); the
-key stays the same.
+These permission names come from Google's
+[Create and start a VM instance](https://docs.cloud.google.com/compute/docs/instances/create-start-instance)
+("Required permissions") and the
+[Compute Engine API reference](https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances).
+A custom role is the narrowest scope Compute Engine allows here (`util01` can
+still power off or destroy any instance in the project, which is why the
+project holds only this system). Reading Google's public price catalog requires
+no IAM permission - only enabling the Cloud Billing API in step 2. If your
+`util01` service account has an older role, add any missing permissions in IAM
+(**Roles**, select the role, **Edit role**); the existing key keeps working.
 
-**Proved at Compute Engine: the weekly restore drill, once.** On 2026-11-13, in `europe-west4-a`, a `util01`
-of type `e2-small` from the imported Debian 13 image ran the real weekly restore drill against a real system's
-backups at Backblaze B2, with `util01`'s service account. The drill made and destroyed `restore01` by itself and
-passed: 4 minutes 46 seconds from the drill's start to its end, `restore_duration_seconds` 256, `util01` created
-in 13 seconds, the destroy 24 seconds, and no instance, disk or address left. The four server scripts are
-proved on a real project, run as `util01` runs them, the desk's API proxy is proved with a listing, and
-the price script is proved on the real catalog ("[Proved on a real project](#proved-on-a-real-project)" below).
-A Debian 13 image made with "[The Debian image](#the-debian-image)" was imported and booted with these scripts on
-2026-11-12: create 12 seconds, root login with the first-boot marker 31 seconds later, power-off 24 seconds,
-destroy 12 seconds. cloud-init ignores `root:` lines in the `ssh-keys` metadata, so the create script writes
-`cloudinit:` lines.
+**Proved at Compute Engine: the weekly restore drill, once.** On 2026-11-13 in
+`europe-west4-a`, a `util01` (`e2-small`, booted from the imported Debian 13
+image) ran the live weekly restore drill against real Backblaze B2 backups
+using `util01`'s service account. The drill created and destroyed `restore01`
+on its own and passed: 4 minutes 46 seconds end to end (`restore_duration_seconds`
+256), 13 seconds to create, 24 seconds to destroy, and no leftover instance,
+disk, or IP address. All four server scripts, the desk API proxy listing, and
+the price script against the live catalog have been proved on a real project
+(see [Proved on a real project](#proved-on-a-real-project) below). An imported
+Debian 13 image built with [The Debian image](#the-debian-image) also booted
+cleanly on 2026-11-12 (12 seconds to create, root login with the first-boot
+marker 31 seconds later, 24 seconds to power off, 12 seconds to destroy). Note
+that cloud-init ignores `root:` entries in `ssh-keys` metadata, so the create
+script writes `cloudinit:` lines instead.
 
-**Not yet proved at Compute Engine:** the custom role above exactly as written (the test's service account had
-other, wider rights, and the drill's run showed that its role cannot create the firewall rule, which `util01`
-never needs); the setup chapters end to end on a Compute Engine project (the 2026-11-13 drill ran on a copy of
-a system set up at another provider); the Compute Security Admin role's firewall calls through the API signing
-proxy; and the triage agent's server replacement. A drill at setup is still watched:
-after setup the coding agent starts the drill once by hand, as
-[Start or stop a drill now](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md#start-or-stop-a-drill-now)
-says, and checks its result as [Read the result](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md#read-the-result)
-says: `passed` in `latest_result.json`, and no `restore01` left in the list script's output. It records the
-result in the checklist item `backups_restore_every_week`. Reason: the weekly drill is the system's proof that
-backups restore, and at setup it also proves that `restore01` reaches `util01` through the firewall rule.
+**Not yet proved at Compute Engine:** the exact custom role above (the test
+service account had wider permissions, though the drill confirmed it couldn't
+create firewall rules, which `util01` never needs); the full setup chapters end
+to end on a fresh Compute Engine project (the 2026-11-13 drill ran on a copy of
+a system created at another provider); Compute Security Admin firewall calls
+through the API proxy; and triage-agent server replacement. After setup, have
+your coding agent trigger the restore drill once manually following
+[Start or stop a drill now](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md#start-or-stop-a-drill-now),
+verify `passed` in `latest_result.json` and no leftover `restore01` per
+[Read the result](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/run_the_weekly_database_restore_drill.md#read-the-result),
+and record the outcome in `backups_restore_every_week`. That confirms both
+backup restoration and that `restore01` can reach `util01` through the VPC
+firewall rule.
 
 ### Replacing a credential, and a person who leaves
 
-To replace the person's key, such as after a lost laptop, the person makes a new key for their service account
-in Cloud Shell, runs the `personal-token` command again, and then deletes the old key on the service account's
-**Keys** tab; the proxy keeps the old key until the new one passed its check. To replace `util01`'s, the person
-makes a new key for `util01-restore-drill`, runs `set-up-outside-services secrets --replace
-util01_provider_api_token`, the coding agent runs `every_server`, and the person deletes the old key. When a
-person leaves, the person who stays deletes the leaving person's service account; `util01`'s key keeps working.
+To rotate your personal key (for example, after losing a laptop), generate a
+new key for your service account in Cloud Shell, re-run the `personal-token`
+command, and then delete the old key on the service account's **Keys** tab -
+the proxy keeps the old key until the new one passes its check. To rotate
+`util01`'s key, create a new key for `util01-restore-drill`, run
+`set-up-outside-services secrets --replace util01_provider_api_token`, have
+your coding agent run `every_server`, and delete the old key. When a team
+member leaves, delete their service account; `util01`'s key stays unaffected.
 
-When the team moves its servers away from Compute Engine, the desk update that changes
-`systems_desk_provider_api_authentication` deletes `/etc/systems-desk/provider-api-signing-credential.json` from
-the desk, and once the project holds no server of the system, the person deletes every service account of the
-system, or the whole project ([Move the servers to another provider](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_the_servers_to_another_provider.md), step 6).
+When moving servers off Compute Engine, the desk update that changes
+`systems_desk_provider_api_authentication` removes
+`/etc/systems-desk/provider-api-signing-credential.json` from the desk. Once
+the project holds no servers for this system, delete its service accounts or
+the entire project (see
+[Move the servers to another provider](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_the_servers_to_another_provider.md),
+step 6).
 
 ## The provider scripts' request function
 
-The scripts use Compute Engine's REST API with `curl` and `jq`, through one function. The function goes through
-the API proxy on a desk, where the coding agent has no credential, and where `SERVER_PROVIDER_API_TOKEN`
-is set, on `util01` and in the person's own terminal on the laptop during the first desk's bootstrap, it makes
-its own access token from the key with `openssl` once per script. It needs `bash`, `curl`, `openssl` and `jq`,
-and works in Debian's `bash` and in the older `bash` 3.2 that macOS has. Reason for `curl` over Google's own
-`gcloud`: `gcloud` is a download of several hundred megabytes with its own Python, to pin and review on
-`util01`, the desk and the laptop, while the token takes three `openssl` and `curl` steps.
+All provider scripts talk to Compute Engine's REST API with `curl` and `jq`
+through one shared function. On a systems desk (where the coding agent has no
+credential), requests go through the local API proxy. Where
+`SERVER_PROVIDER_API_TOKEN` is set - on `util01` and in your laptop terminal
+during initial bootstrap - the function mints its own access token once per run
+using `openssl`. It requires only `bash`, `curl`, `openssl`, and `jq`, works on
+both Debian's `bash` and macOS's `bash` 3.2, and avoids pulling in Google's
+`gcloud` CLI (a multi-hundred-megabyte download with its own Python runtime to
+pin and audit on `util01`, the desk, and laptops).
 
-Put it, with the values above it, at the top of each script, after `#!/bin/bash` and `set -euo pipefail`:
+Place the configuration block and functions below at the top of each script,
+right after `#!/bin/bash` and `set -euo pipefail`:
 
 ```bash
 google_api_address=https://compute.googleapis.com/compute/v1/  # systems_desk_provider_api_url
@@ -286,20 +315,22 @@ google_instances() {
 }
 ```
 
-For example, the coding agent's own reads use the same paths through the proxy, such as
+Your coding agent's ad-hoc read calls use the same proxy paths, such as
 `curl -sS http://127.0.0.1:8081/projects/PROJECT_ID/zones/europe-west4-a/machineTypes/e2-custom-2-4096`.
 
-The time limits are the guide's defaults: 10 seconds to connect and 120 seconds for an answer. Never pass
-credentials or first-boot data as command-line arguments. Keep first-boot files mode `0600` and clear them after
-reading, including on failure. Use the [Compute Engine API reference](https://docs.cloud.google.com/compute/docs/reference/rest/v1)
+Timeouts default to 10 seconds to connect and 120 seconds for a response. Never
+pass credentials or first-boot data as command-line arguments; keep first-boot
+files mode `0600` and truncate them after reading, even on failure. See the
+[Compute Engine API reference](https://docs.cloud.google.com/compute/docs/reference/rest/v1)
 for request fields.
 
 ## The provider scripts
 
-Each script is `#!/bin/bash`, `set -euo pipefail`, the values and the request function above, then its own part
-below, in `server_management_scripts/` under the contract's names. They follow the
-[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts), and the rules after
-them say why.
+Assemble each script in `server_management_scripts/` under the contract's file
+names: `#!/bin/bash`, `set -euo pipefail`, the shared values and request
+functions above, and its script body below. They follow the
+[script contract](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/server_management_scripts/README.md#write-the-teams-provider-scripts)
+for the reasons detailed beneath them.
 
 `list_the_servers_at_the_provider`:
 
@@ -529,40 +560,51 @@ printf '%s' "$skus" | jq -s --argjson machine "$machine" --arg family "$family" 
    currency: $core.currencyCode}'
 ```
 
-These scripts, with an access token made in the shell as on `util01`, are proved on a real project, the price
-script on Google's real catalog ("[Proved on a real project](#proved-on-a-real-project)" below). The Stack's tests
-(`tests/google_compute_engine_provider_scripts_test.py`) run these blocks, with each `bash` on the test machine,
-macOS's 3.2 included, against a stand-in for Compute Engine, its price catalog and Google's token address that
-checks each JWT's signature with the key's public key, with the token in the shell and through the proxy,
-including a create whose answer is lost and a capacity refusal.
+These scripts (using shell-generated access tokens, as on `util01`) have been
+proved on a real project, and the price script against Google's live catalog
+(see [Proved on a real project](#proved-on-a-real-project) below). The Stack's
+test suite (`tests/google_compute_engine_provider_scripts_test.py`) runs these
+exact code blocks under every `bash` on the test machine (including macOS 3.2)
+against a mock Compute Engine API, price catalog, and token server that
+verifies JWT signatures - covering both shell-token and proxy paths, lost
+create responses, and capacity refusals.
 
-**Rules.** The list script's `power_state` is `running` for the status `RUNNING` and `stopped` for `TERMINATED`,
-which at Compute Engine means stopped; `PROVISIONING`, `STAGING`, `STOPPING`, `SUSPENDING`, `SUSPENDED` and
-`REPAIRING` pass through as they are. IDs are strings: they can exceed the largest whole number `jq` keeps
-exactly, so the scripts never turn them into numbers. Names repeat across zones, so every later step uses the
-ID, and finds its zone in the complete listing. The create writes its receipt as soon as Compute Engine accepts
-the create, from the operation's `targetId`, then waits for the operation to be `DONE` and checks its `error`,
-because `DONE` can mean failure. Its `requestId` makes a create whose answer was lost safe to send once more:
-Compute Engine returns the first create's operation instead of making a second. A refusal with
-`ZONE_RESOURCE_POOL_EXHAUSTED` created nothing, so the create tries again every 20 seconds, with a new
-`requestId`, for at most 5 minutes, as the contract says. The destroy script treats an ID the complete listing
-does not show as destroyed. Compute Engine has no power cut: the power-off script's stop shuts the operating
-system down ([stop](https://docs.cloud.google.com/compute/docs/instances/stop-start-instance)), so a power-failure
-test at Compute Engine tests a clean shutdown, as at OVHcloud.
+**Rules.** `list_the_servers_at_the_provider` maps `RUNNING` to `running` and
+`TERMINATED` to `stopped`; `PROVISIONING`, `STAGING`, `STOPPING`, `SUSPENDING`,
+`SUSPENDED`, and `REPAIRING` pass through unchanged. Server IDs stay strings
+because they can exceed `jq`'s exact integer range. Because instance names can
+repeat across zones, every subsequent operation uses the ID and looks up its
+zone from the full listing. `create_a_server_at_the_provider` writes its
+ownership receipt as soon as Compute Engine accepts the request (using the
+operation's `targetId`), then waits for `DONE` and inspects `error` because a
+`DONE` operation can still have failed. Passing `requestId` makes retrying a
+lost response idempotent (Compute Engine returns the original operation instead
+of launching a second VM), whereas `ZONE_RESOURCE_POOL_EXHAUSTED` creates
+nothing, so the script retries every 20 seconds with a fresh `requestId` for up
+to 5 minutes per contract. `destroy_a_server_at_the_provider` treats an ID
+absent from a full listing as already deleted. Because Compute Engine has no
+hard power cut, `power_off_a_server_at_the_provider` uses
+[stop](https://docs.cloud.google.com/compute/docs/instances/stop-start-instance),
+so a power-failure test exercises a clean OS shutdown, just like at OVHcloud.
 
-The price is the machine type's cores and memory, its public IPv4 address for 730 hours and its boot disk for a
-month, before any tax, from the [Cloud Billing Catalog API](https://docs.cloud.google.com/billing/docs/how-to/get-pricing-information-api),
-which needs no IAM permission but the project's Cloud Billing API turned on. For example,
-`read_the_monthly_price_at_the_provider --server-type e2-custom-2-4096 --location europe-west4-a` prints
-`{"monthly_price": ..., "currency": "USD"}`. Data sent out to the internet is priced separately, per GB.
+Monthly price estimates sum the machine type's cores and memory, one public
+IPv4 address for 730 hours, and one month of boot disk storage before tax,
+pulled from the
+[Cloud Billing Catalog API](https://docs.cloud.google.com/billing/docs/how-to/get-pricing-information-api)
+(which needs no IAM permission beyond enabling the Cloud Billing API). For
+example, `read_the_monthly_price_at_the_provider --server-type e2-custom-2-4096 --location europe-west4-a`
+outputs `{"monthly_price": ..., "currency": "USD"}`. Outbound internet egress
+is billed separately per GB.
 
 ## The Debian image
 
-Google's own Debian 13 image has no cloud-init, so it ignores first-boot data. The person imports Debian's
-[Debian 13 genericcloud amd64 image](https://cloud.debian.org/images/cloud/trixie/latest/) once, in Cloud Shell,
-following Google's [manual import guide](https://docs.cloud.google.com/compute/docs/import/import-existing-image),
-with `PROJECT`, `BUCKET` and `IMAGE` set to the project, a new unique bucket name and an image name such as
-`debian-13-genericcloud-20261110`:
+Google's stock Debian 13 image ships without cloud-init and ignores first-boot
+data. Import Debian's official
+[Debian 13 genericcloud amd64 image](https://cloud.debian.org/images/cloud/trixie/latest/)
+once in Cloud Shell, following Google's
+[manual import guide](https://docs.cloud.google.com/compute/docs/import/import-existing-image).
+Set `PROJECT` to your project ID, `BUCKET` to a new globally unique bucket
+name, and `IMAGE` to a dated name such as `debian-13-genericcloud-20261110`:
 
 ```sh
 base=https://cloud.debian.org/images/cloud/trixie/latest
@@ -589,49 +631,63 @@ gcloud --project="$PROJECT" storage rm "gs://$BUCKET/disk.tar.gz"
 gcloud --project="$PROJECT" storage buckets delete "gs://$BUCKET" --quiet
 ```
 
-The extracted file is `disk.raw` while `SHA512SUMS` names it `debian-13-genericcloud-amd64.raw`, so the second
-check names the file. Google requires a GNU-format gzip tar holding only `disk.raw`. Wait for `READY`, then set
-`server_image` in `mmx_project_settings.yml` to the image's path, `projects/PROJECT/global/images/IMAGE`. Reason
-for a fixed image name rather than a family: a family picks a changing image, and replacements and restores
-must boot the same one. The disposable bucket has soft delete off, so deleting its object keeps no billable
-copy. The download address, `.../trixie/latest/`, has no date, so record in the checklist the `Last-Modified`
-header of the download (`curl -fsI "$base/debian-13-genericcloud-amd64.tar.xz"`) or the image's creation date,
-and both hashes. A person who imports the image through the REST API writes `rawDisk.source` as
-`https://storage.googleapis.com/BUCKET/disk.tar.gz`; `gcloud` accepts `gs://BUCKET/disk.tar.gz`.
+The archive extracts to `disk.raw`, whereas `SHA512SUMS` lists it as
+`debian-13-genericcloud-amd64.raw`, so the second checksum line maps the
+expected hash to `disk.raw`. Google requires an old-GNU gzip tar containing
+only `disk.raw`. Once the image status shows `READY`, set `server_image` in
+`mmx_project_settings.yml` to `projects/PROJECT/global/images/IMAGE` (pin a
+fixed image rather than an image family so replacements and restore drills boot
+the exact same image). Soft delete is disabled on the temporary bucket so
+deleting the tarball leaves no billable copy. Because `.../trixie/latest/` is
+unversioned, record the download's `Last-Modified` header
+(`curl -fsI "$base/debian-13-genericcloud-amd64.tar.xz"`) or image creation
+date along with both SHA-512 hashes in your checklist. If importing via the
+REST API instead of `gcloud`, pass `https://storage.googleapis.com/BUCKET/disk.tar.gz`
+in `rawDisk.source` (rather than `gs://...`).
 
-Debian's genericcloud image has cloud-init with the
-[GCE datasource](https://docs.cloud-init.io/en/latest/reference/datasources/gce.html), reads the `user-data`
-metadata the create sends, and installs the `ssh-keys` metadata's keys only from lines that start with
-`cloudinit:` or the default user's name, `debian:`; the create script writes `cloudinit:`; with
-`disable_root: false` in the first-boot data, `root` gets them too. It has no Google guest agent, so nothing
-else reads the metadata. Debian genericcloud 13's `ssh.service` has `After=cloud-init-network.service`; its
-`ssh.socket` does not, so keep socket activation off. Prove first boot through authenticated WireGuard SSH or the
-serial console; public SSH is closed on purpose.
+Debian's genericcloud image runs cloud-init with the
+[GCE datasource](https://docs.cloud-init.io/en/latest/reference/datasources/gce.html),
+reads `user-data` from instance metadata, and installs keys from `ssh-keys`
+only on lines prefixed with `cloudinit:` or `debian:` (the create script writes
+`cloudinit:`, and `disable_root: false` in first-boot data installs them for
+`root` too). The image ships without Google's guest agent, so nothing else reads
+metadata. Debian 13 genericcloud's `ssh.service` orders `After=cloud-init-network.service`
+while `ssh.socket` doesn't, so keep socket activation off. Verify first boot
+over WireGuard SSH or the serial console, since public SSH is intentionally
+closed.
 
 ## Sizes, network and quotas
 
-E2 [custom types](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type)
-that meet the setup's sizes are `e2-custom-2-4096` with 40 GiB for `app001`, `db01`, `util01` and `staging01`,
-and `e2-custom-4-8192` with an 80 GiB boot disk as the price screen's bigger option for a heavier app, as
-`google_boot_disk_gib` gives. `e2-small` has only 2 GiB and
-a shared core. ARM families need ARM images and programs, so use x86 E2. Check
-[quotas](https://docs.cloud.google.com/compute/resource-usage) for regional E2 CPUs, instances, disks, external
-addresses and a new account's `CPUs (All Regions)`, and leave room for `restore01` and a replacement.
+Use x86 E2
+[custom machine types](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type)
+matching the Stack's sizing: `e2-custom-2-4096` with a 40 GiB boot disk for
+`app001`, `db01`, `util01`, and `staging01`, and `e2-custom-4-8192` with an 80
+GiB boot disk for a heavier app (as `google_boot_disk_gib` sets). `e2-small`
+has only 2 GiB RAM and a shared core, and ARM machine families require ARM
+images and binaries. Check project
+[quotas](https://docs.cloud.google.com/compute/resource-usage) for regional E2
+CPUs, instances, disks, external IPs, and a new account's `CPUs (All Regions)`,
+leaving headroom for `restore01` and a server replacement.
 
-**Stock:** no public route; Compute Engine shows it only with the key, and for certain only at the create.
-With the key, before any order, `GET projects/PROJECT/zones/ZONE/machineTypes` lists the machine types a zone
-offers: on the laptop in chapter 3 with the guide's token request and the key file, and through
-`http://127.0.0.1:8081/` on the desk. Chapter 3 reads it, for the desk and every server of the plan, before its one price screen, as
-[the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once) says.
+**Stock:** Compute Engine has no unauthenticated availability endpoint;
+authenticated calls to `GET projects/PROJECT/zones/ZONE/machineTypes` list the
+machine types offered in a zone (on your laptop in chapter 3 using the key
+file, and through `http://127.0.0.1:8081/` on the desk), though real capacity
+is confirmed only when creating an instance. Chapter 3 checks zone offerings
+for the desk and planned servers before showing the price screen, per
+[the real price, approved once](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/initial_setup/03_make_your_server_account_and_your_systems_desk.md#the-real-price-approved-once).
 
-The project's `default` network has [auto-mode subnets](https://docs.cloud.google.com/vpc/docs/subnets#ip-ranges)
-in `10.128.0.0/9`, which do not overlap `10.20.0.0/16`. Compute Engine's
-[VPC firewall](https://docs.cloud.google.com/firewall/docs/firewalls) filters before the server's own firewall,
-and a new project's `default` network admits SSH, RDP and ICMP from anywhere. Once, at setup, before the first
-server is created, the coding agent makes the network admit WireGuard from outside and removes the rules that
-admit SSH, RDP and ICMP (ping) from outside. It uses the
-person's credential through the API proxy (the person's service account above, which has Compute
-Security Admin); the person clicks nothing in the console:
+The `default` VPC network uses
+[auto-mode subnets](https://docs.cloud.google.com/vpc/docs/subnets#ip-ranges)
+in `10.128.0.0/9`, which don't overlap WireGuard's `10.20.0.0/16`. Because
+Compute Engine's
+[VPC firewall](https://docs.cloud.google.com/firewall/docs/firewalls) runs in
+front of each server's UFW rules and a new project's `default` network allows
+SSH, RDP, and ICMP from the internet, your coding agent runs one setup step
+before creating the first server: it adds an ingress rule for WireGuard and
+deletes the default SSH, RDP, and ICMP rules through the API proxy (using your
+service account's Compute Security Admin role, so you don't have to click
+anything in the console):
 
 ```sh
 curl -sS -X POST http://127.0.0.1:8081/projects/PROJECT/global/firewalls -H 'Content-Type: application/json' \
@@ -643,28 +699,32 @@ sleep 15
 curl -sS http://127.0.0.1:8081/projects/PROJECT/global/firewalls | jq -r '.items[].name'
 ```
 
-Each call returns an operation that Google finishes a few seconds later, so the listing waits 15 seconds;
-a listing taken at once can still show a deleted rule (seen in a real run on 2026-11-13). The coding agent deletes `default-allow-icmp` as well, because it admits ping from
-anywhere, which the Stack has no use for. The project's `default-allow-internal` rule stays: it admits traffic
-only from the network's own addresses, `10.128.0.0/9`, which no outside host can use, and UFW still filters each
-server. A team that has no other machines on the network may delete `default-allow-internal` the same way; we
-recommend that, and the Stack works either way. From outside, the network then admits only WireGuard.
+Each firewall call returns an async operation that finishes a few seconds
+later, so the script sleeps 15 seconds before listing (listing immediately can
+still show a deleted rule, as seen on 2026-11-13). Deleting `default-allow-icmp`
+blocks public ping, which the Stack doesn't use. `default-allow-internal` stays
+by default - it permits traffic only within `10.128.0.0/9` while UFW still
+filters every server - though we recommend deleting it too if nothing else
+shares the VPC (the Stack works either way). From the internet, the VPC then
+admits only WireGuard.
 
-The person sees the coding agent's message that it made the rule `allow-wireguard`, and the rule's name in the
-listing, which has no `default-allow-ssh`, `default-allow-rdp` or `default-allow-icmp`. The person knows it worked when the
-listing shows `allow-wireguard` and, later, when the restore drill at setup reaches `restore01`. `util01`'s own
-service account cannot make this rule: its custom role has no firewall permission, and Google refused the
-call with HTTP 403 in a real run on 2026-11-13, on a project that had no rule, so `restore01` could not reach
-`util01` until a wider credential made it. That is intended: `util01` never changes the network. A project that
-has no `allow-wireguard` rule gets it from the coding agent the same way.
+Check that your agent's output lists `allow-wireguard` and omits
+`default-allow-ssh`, `default-allow-rdp`, and `default-allow-icmp`; the setup
+restore drill confirms it end to end when `restore01` reaches `util01`. Note
+that `util01`'s custom role intentionally omits firewall permissions (Google
+returned HTTP 403 in a 2026-11-13 test when `allow-wireguard` was missing,
+blocking `restore01` until a wider credential added the rule). Any project
+missing `allow-wireguard` gets it from your coding agent the same way.
 
-UFW still does the Stack's filtering on each server. The create gives no server a service account
-(`serviceAccounts: []`), because a service account's token comes from the metadata address, which the Stack
-blocks; it sets `block-project-ssh-keys` and turns OS Login off, because the Stack manages root's keys. Delete
-an instance's boot disk with it (`autoDelete`), so nothing billable is left; an address the team reserved stays
-until deleted.
+UFW still enforces per-server rules. Created instances receive no service
+account (`serviceAccounts: []`) because metadata tokens are blocked by the
+Stack, and both `block-project-ssh-keys` and `enable-oslogin=FALSE` keep root
+SSH key management strictly in MMX. Boot disks set `autoDelete: true` so
+destroying a server leaves no billable disk behind; any reserved static IP
+stays billed until deleted explicitly.
 
-For power-cycle checks, the coding agent powers a server off with the script and on through the proxy:
+For power-cycle checks, your coding agent powers off a server with the script
+and starts it back up through the proxy:
 
 ```sh
 ./server_management_scripts/power_off_a_server_at_the_provider --server-id SERVER_ID
@@ -672,14 +732,16 @@ curl -sS -X POST http://127.0.0.1:8081/projects/PROJECT_ID/zones/ZONE/instances/
 ./server_management_scripts/list_the_servers_at_the_provider | jq '.servers[] | select(.id == "SERVER_ID")'
 ```
 
-Wait for `power_state` `stopped` after the power-off and `running` after the start. An ephemeral public address
-can change on a stop and start: update `public_ipv4_address` in the inventory and run `every_server`, so
-WireGuard's endpoints follow.
+Wait for `power_state` to reach `stopped`, then `running`. Because an ephemeral
+public IPv4 address can change across a stop/start cycle, update
+`public_ipv4_address` in your inventory and run `every_server` so WireGuard
+endpoints stay current.
 
 ## Proved on a real project
 
-On 2026-11-12, in `europe-west4-a`, the guide's scripts, with the access token made in the shell as on `util01`,
-on the project's `default` network, from Ubuntu's `ubuntu-2404-noble-amd64-v20261105` image, which has cloud-init:
+On 2026-11-12 in `europe-west4-a`, these scripts ran against a real project on
+the `default` network (using shell-generated access tokens, as on `util01`, and
+Ubuntu's `ubuntu-2404-noble-amd64-v20261105` image with cloud-init):
 
 | Step | Result | Seconds |
 | --- | --- | --- |
@@ -691,28 +753,39 @@ on the project's `default` network, from Ubuntu's `ubuntu-2404-noble-amd64-v2026
 | Destroy again | `no server with ID ...: nothing to destroy`, done | 1 |
 | Price | refused: the project's Cloud Billing API was off (`SERVICE_DISABLED`) | 1 |
 
-The price script then ran on 2026-11-12, from a Linux server, against Google's real Cloud Billing Catalog, with
-a narrow test service account key. The catalog keeps 1,984 SKUs (1.5 MB) for the region, more than Linux allows
-in one command-line argument (131,072 bytes, `jq: Argument list too long`), so the scripts give `jq` every page on
-standard input. The script answered, with exit code 0 and nothing on standard error, `{"monthly_price": 61.9, "currency": "USD"}` for
-`e2-standard-2` and `{"monthly_price": 86.1, "currency": "USD"}` for `n2-standard-2` in `europe-west4-a`, which
-are the hand calculation from the same catalog's rates (61.90 and 86.10 USD a month). The price was not compared
-with Google's pricing page, whose tables load by script.
+The price script also ran on 2026-11-12 from a Linux host against Google's live
+Cloud Billing Catalog using a scoped test key. Because the catalog returns
+1,984 SKUs (1.5 MB) for the region - exceeding Linux's 131,072-byte single
+command-line argument limit (`jq: Argument list too long`) - the script pipes
+pages into `jq` over stdin. It exited 0 with empty stderr and printed
+`{"monthly_price": 61.9, "currency": "USD"}` for `e2-standard-2` and
+`{"monthly_price": 86.1, "currency": "USD"}` for `n2-standard-2` in
+`europe-west4-a`, matching manual calculations from the catalog rates (61.90
+and 86.10 USD/month). Those numbers weren't cross-checked against Google's
+JavaScript-rendered pricing webpage.
 
-Afterwards the project held no instance, disk or address. The desk's API proxy made a token from the key
-and listed the project's servers with no credential in the caller's environment.
+After cleanup, no instances, disks, or addresses remained in the project. The
+desk's API proxy also minted a token and listed the project's servers with no
+credential in the caller's environment.
 
 ## Console and rescue access
 
-Set instance metadata `serial-port-enable=TRUE` through the proxy, check that the organization's policy permits
-serial access, and enable `serial-getty@ttyS0.service` on the imported image through MMX. Open **Connect to
-serial console**, port 1, following Google's
+Enable serial access by setting instance metadata `serial-port-enable=TRUE`
+through the proxy (check that org policy permits it) and enabling
+`serial-getty@ttyS0.service` on the imported image via MMX. Open **Connect to
+serial console** on port 1 following Google's
 [serial-console guide](https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-using-serial-console).
-Test root login with the shared root console password while WireGuard is stopped, before completing
-`provider_console_and_backup_mmhotline_logins`, because browser SSH and serial output do not prove independent
-access.
+Test root login with the shared root console password while WireGuard is
+stopped before checking off `provider_console_and_backup_mmhotline_logins` -
+browser SSH and read-only serial output don't prove independent console access.
 
-Compute Engine has no rescue boot. For an unbootable server, follow Google's
-[rescue VM procedure](https://docs.cloud.google.com/compute/docs/troubleshooting/rescue-vm): snapshot the disk,
-attach a recovery copy to a temporary repair VM, and identify the disk before repair. Track the recovery
-resources' IDs for cleanup, because snapshots, disks and repair VMs are billed separately.
+Compute Engine doesn't offer a rescue boot mode. To recover an unbootable
+server, follow Google's
+[rescue VM procedure](https://docs.cloud.google.com/compute/docs/troubleshooting/rescue-vm):
+snapshot the boot disk, attach a recovery copy to a temporary repair VM, and
+verify the disk identity before making changes. Track every recovery resource
+ID for cleanup, since snapshots, disks, and repair VMs are all billed
+separately.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

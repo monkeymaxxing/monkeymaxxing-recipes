@@ -3,28 +3,27 @@
 **Ready-made additions for the
 [Monkeymaxxing Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack)
 and [Monkeymaxxing Solo](https://github.com/monkeymaxxing/monkeymaxxing-solo).
-Ask your coding agent for a recipe, and the agent adds the recipe to your
-system after you say yes.**
+Ask your coding agent for a recipe, and it applies the change to your system
+after you say yes.**
 
-The Stack and Solo start small on purpose. Every system gets the same parts:
-Debian 13, Postgres 17, Cloudflare Tunnel, WireGuard, MMX, and MMWatchdog, so
-you make no setup choices on day one. But systems grow. For example, one team
-needs a Redis cache, another needs a search engine, and another wants a server
-provider that the Stack does not support yet.
+The Stack and Solo start small on purpose. Every system gets the same core
+parts - Debian 13, Postgres 17, Cloudflare Tunnel, WireGuard, MMX, and
+MMWatchdog - so you don't have to make setup choices on day one. As a system
+grows, teams need extras: one needs a Redis cache, another needs a search
+engine, and another wants a server provider the Stack doesn't support out of
+the box.
 
-Each recipe is one Markdown file that your coding agent follows. There are two
-kinds of recipe:
+Each recipe is a single Markdown file that your coding agent follows. There are
+two kinds:
 
-- **Add-ons** add something to your running system, such as a Redis cache or
-  a static docs site next to your app. Your coding agent asks you before the
-  agent adds an add-on, and then keeps a copy of the add-on in your systems
-  repository.
-- **Guides** help your coding agent with one job: running the Stack at another
-  server provider, preparing an app in your framework, or moving an app from a
-  platform such as Heroku. The agent reads the guide while the agent does that
-  job.
+- **Add-ons** add something to your running system, such as a Redis cache or a
+  static docs site next to your app. Your coding agent asks for your approval
+  before applying one, then keeps a local copy in your systems repository.
+- **Guides** walk your coding agent through a specific job: running the Stack
+  on another server provider, preparing an app in your framework, or moving an
+  app off a platform such as Heroku. The agent reads the guide as it works.
 
-| Folder | Kind | What the recipes in the folder do | Works with |
+| Folder | Kind | What it does | Works with |
 | --- | --- | --- | --- |
 | `services/` | Add-on | Add a service, such as a Redis cache or a static site next to your app | Stack, Solo |
 | `watchdog-checks/` | Add-on | Add MMWatchdog checks for an extra service, your domain, or your app's own health | Stack, Solo |
@@ -32,13 +31,12 @@ kinds of recipe:
 | `frameworks/` | Guide | Get a Rails, Django, Laravel, Next.js, or other app ready to deploy | Stack, Solo |
 | `migrations/` | Guide | Move an app from a platform such as Heroku, Railway, Render, or Vercel | Stack, Solo |
 
-Recipes only add to the Stack and Solo. A recipe never replaces Postgres,
-Cloudflare Tunnel, MMX, or MMWatchdog. [What stays out](#what-stays-out)
-explains why.
+Recipes only add to the Stack and Solo; they never replace Postgres, Cloudflare
+Tunnel, MMX, or MMWatchdog. [What stays out](#what-stays-out) explains why.
 
 ## How to use a recipe
 
-Ask your coding agent in plain words, from your systems repository. You do not
+Ask your coding agent in plain English from your systems repository. You don't
 need to clone this repository.
 
 ```text
@@ -55,61 +53,59 @@ Has my Redis recipe changed since I added it?
 
 For an add-on, your coding agent works in four steps:
 
-1. **Finds the add-on.** The agent reads the add-on at one fixed version of
-   this repository, so what you approve is exactly what gets applied.
-2. **Checks the add-on and asks you.** The agent checks the add-on against the
-   Stack's safety rules: no open web or SSH ports, no secrets in Git, locked
-   backups for stored data, and fixed software versions. Then the agent tells
-   you what the add-on adds, what the add-on costs, how its data is backed up,
-   and when a maintainer last checked the add-on. The agent waits for your yes.
-3. **Adds the add-on to your system.** The agent copies the add-on into your
-   systems repository, writes the changes, shows you a preview with
-   `mmx dryrun`, applies the changes, and runs the add-on's own check.
-4. **Leaves the copy with you.** Your copy belongs to you, so a later change in
-   this repository never reaches your servers by itself. You can edit your
-   copy, and every add-on ends with steps to remove the add-on again.
+1. **Finds the add-on.** The agent reads the file at one fixed commit of this
+   repository, so what you approve is exactly what gets applied.
+2. **Checks it and asks you.** The agent checks the recipe against the Stack's
+   safety rules: no open web or SSH ports, no secrets in Git, locked backups
+   for stored data, and fixed software versions. The agent then tells you what
+   the add-on installs, what it costs, how its data is backed up, and when a
+   maintainer last checked it, and waits for your yes.
+3. **Applies it to your system.** The agent copies the recipe into your systems
+   repository, writes the config changes, shows you a preview with
+   `mmx dryrun`, applies the changes, and runs the recipe's verification check.
+4. **Leaves the copy with you.** That copy belongs to your repository, so later
+   updates here never reach your servers on their own. You can edit your copy
+   whenever you like, and every add-on ends with steps to remove it cleanly.
 
-For a guide, your coding agent reads the guide during the job and does not
-stop to ask, because a guide adds nothing to your system by itself. A
-`providers/` guide is copied into `provider_guides/` in your systems
-repository. Framework and migration guides leave no files in your systems
-repository.
+For a guide, your coding agent reads it during the job without stopping for
+approval, because a guide doesn't change your system on its own. Provider
+guides are copied into `provider_guides/` in your systems repository; framework
+and migration guides leave no files behind.
 
-The "Using a recipe" section of your systems repository's `AGENTS.md` gives
-your coding agent the detailed rules for these steps.
+The "Using a recipe" section of your systems repository's `AGENTS.md` sets out
+the detailed rules your coding agent follows for these steps.
 
 ## How far to trust a recipe
 
 > [!IMPORTANT]
-> **A maintainer reviews each recipe once, but usually does not run the
-> recipe. The Stack and Solo are tested with every release.**
+> **A maintainer reviews each recipe once, but usually doesn't run it. The
+> Stack and Solo are tested with every release.**
 
-The Stack and Solo are tested on real servers with every release. A recipe in
-this repository is reviewed once, when a maintainer accepts the recipe: the
-maintainer reads the recipe for security problems and checks the recipe against
-the [Recipe Contract](CONTRACT.md). The person who wrote the recipe tested the
-recipe on their own system. A maintainer tries a recipe on a test system only
-sometimes, for example for a widely used add-on, and the catalog says when.
-Nobody tests a recipe again after the review, and support for the Stack and
-Solo does not cover recipes. A recipe reviewed on an older version may need
-small changes on a newer version, and your coding agent makes those changes
-with you.
+The Stack and Solo are tested on real servers with every release. Recipes work
+differently: a maintainer reviews each one once when accepting it, reading for
+security problems and checking it against the [Recipe Contract](CONTRACT.md).
+The author tested it on their own system. Maintainers only try a recipe on a
+test system occasionally - for a widely used add-on, for instance - and the
+catalog notes when that happened. Recipes aren't re-tested after review, and
+support for the Stack and Solo doesn't cover them. A recipe reviewed on an
+older release may need small adjustments on a newer one, which your coding
+agent works through with you.
 
-A recipe from anywhere else, such as another website or a pull request that is
-not merged yet, is untrusted. Your coding agent tells you so, and walks you
-through every trade-off before the agent changes anything.
+A recipe from anywhere else - another website, or an unmerged pull request - is
+untrusted. Your coding agent flags it as untrusted and walks you through every
+trade-off before changing anything.
 
 ## The catalog
 
-The Checked column says when a maintainer reviewed each recipe, on which
+The Checked column shows when a maintainer reviewed each recipe, on which
 version, and how:
 
-- **Read and reviewed:** a maintainer read and reviewed the recipe but did not
-  run the recipe. Most recipes are checked this way.
-- **Scripts tested:** a maintainer also ran the recipe's own script tests.
-  Provider guides are checked this way.
-- **Tried on a test system:** a maintainer also added the recipe to a test
-  system, checked that the recipe works, and removed the recipe again.
+- **Read and reviewed:** a maintainer read and reviewed the recipe without
+  running it. Most recipes are checked this way.
+- **Scripts tested:** a maintainer also ran the recipe's automated script
+  tests. Provider guides are checked this way.
+- **Tried on a test system:** a maintainer added the recipe to a test system,
+  verified that it works, and removed it again.
 
 <!-- CATALOG:START -->
 
@@ -199,33 +195,32 @@ About these guides: [migrations/README.md](migrations/README.md).
 <!-- CATALOG:END -->
 
 `index.yml` holds the same catalog for coding agents and scripts.
-`scripts/build_index.py` writes both catalogs from the recipe files, so the
-catalogs always match the recipes.
+`scripts/build_index.py` generates both from the recipe files, so they always
+stay in sync.
 
 ## What stays out
 
-Recipes add to the Stack and Solo, but a recipe never swaps out one of their
-parts. For example, replacing Postgres with MySQL, or Cloudflare Tunnel with a
-public web server, breaks the security, backup, and recovery promises that the
-Stack and Solo are tested to keep. This repository does not accept recipes like
-that.
+Recipes add to the Stack and Solo, but never swap out their core parts.
+Replacing Postgres with MySQL, or Cloudflare Tunnel with a public web server,
+breaks the security, backup, and recovery guarantees that the Stack and Solo
+are tested to keep, so this repository doesn't accept recipes like that.
 
-You can still make such a change on your own system, because the Stack and Solo
-are open source and plain files. Your coding agent explains what you give up
-first. The changed part is then your own design, and the tests and support for
-the Stack and Solo no longer cover that part.
+You can still make that kind of change on your own system, since the Stack and
+Solo are open source and plain files. Your coding agent will explain what you
+give up first. From that point on, the changed part is your own design, and the
+Stack and Solo tests and support no longer cover it.
 
 ## Contributing
 
-Built something useful on your own Stack or Solo? Your coding agent can turn
-your work into a recipe. [CONTRIBUTING.md](CONTRIBUTING.md) has a prompt you can
-paste, and the [backlog](BACKLOG.md) lists the recipes people want most.
+Built something useful on your own Stack or Solo? Your coding agent can turn it
+into a recipe. [CONTRIBUTING.md](CONTRIBUTING.md) has a prompt you can paste,
+and the [backlog](BACKLOG.md) lists the recipes people want most.
 
-| Document | What the document gives you |
+| Document | What it covers |
 | --- | --- |
-| [CONTRACT.md](CONTRACT.md) | The rules every recipe follows: the fields at the top of the file, the required sections, and the Stack rules a recipe must keep |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to send a recipe, and how a maintainer checks the recipe |
-| [BACKLOG.md](BACKLOG.md) | Recipes we would love to have, most wanted first |
+| [CONTRACT.md](CONTRACT.md) | The rules every recipe follows: frontmatter fields, required sections, and Stack safety rules |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to submit a recipe, and how a maintainer reviews it |
+| [BACKLOG.md](BACKLOG.md) | Most-wanted recipes, prioritized |
 | [AGENTS.md](AGENTS.md) | Instructions for a coding agent working in this repository |
 
 ## License

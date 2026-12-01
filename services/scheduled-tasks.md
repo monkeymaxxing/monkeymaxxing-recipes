@@ -14,18 +14,15 @@ vetted_method: live-checkpoint
 
 # Run scheduled app tasks with systemd timers
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe runs your app's own commands at set times, such as a nightly
+This recipe runs your app's own commands on a schedule - for example a nightly
 cleanup, a billing sweep, or a weekly report. Each run starts a one-off
-container of the release that is live at that moment, with the app's own
-settings and secrets, and removes the container when the command ends.
+container from whichever release is currently live, loads the app's settings and
+secrets, and removes the container when the command finishes.
 
 ## When to use this (and when you don't need it)
 
-Use this recipe when the app has a command that must run on a schedule and
-the app has no scheduler of its own that already works. For example:
+Use this recipe when your app needs a command to run on a schedule and doesn't
+already have a working scheduler of its own. For example:
 
 ```sh
 bin/rails runner 'Session.cleanup_expired!'
@@ -33,128 +30,122 @@ python manage.py clearsessions
 node scripts/send_weekly_report.js
 ```
 
-You may not need it:
+You may not need it if:
 
-- **The app's job queue has a scheduler.** Solid Queue's recurring tasks,
-  GoodJob's cron, Oban's cron plugin, Sidekiq-cron, Celery beat, and
-  BullMQ's repeatable jobs run scheduled work inside the job container that
-  the Stack and Solo already run, with the queue's own retries and records.
-  Prefer that when the app has one: the schedule then deploys with the app.
-- **The work is part of a request.** Expiring a record on read, or cleaning
-  a few rows at each sign-in, needs no schedule at all.
+- **Your job queue already includes a scheduler.** Solid Queue's recurring
+  tasks, GoodJob's cron, Oban's cron plugin, Sidekiq-cron, Celery beat, and
+  BullMQ's repeatable jobs all run inside the job container the Stack and Solo
+  already manage, with your queue's own retries and logs. Prefer that when
+  available so the schedule deploys with your app.
+- **The work belongs inside a request.** Expiring a record on read or pruning a
+  few rows on sign-in needs no scheduler at all.
 
-Choose this recipe when the app has no job queue, or the command is a
-plain script that is easier to run on a schedule than to turn into a job.
+Use this recipe when your app has no job queue, or when a command is a simple
+script that's easier to schedule directly than to turn into a background job.
 
-**One server runs each task.** A nightly billing sweep must run once, not
-once on each app server. On Solo there is one server, `solo01`. On the Stack
-the recipe runs every task on the one server you name in `run_on_node`, such
-as `app001` or `jobs001`, and on no other.
+**Each task runs on one server only.** A nightly billing sweep should run once,
+not once per app server. On Solo there is only `solo01`; on the Stack, every
+task runs solely on the server named in `run_on_node` (such as `app001` or
+`jobs001`).
 
 ## What it adds and what it costs
 
 | Part | What it is |
 | --- | --- |
-| A program | `/usr/local/sbin/run_custom_scheduled_task`, a short Python 3 script (Python 3 is already on every Stack and Solo server). It finds the app's live release, runs the command in a one-off container, and writes the result. |
-| A settings file | `/etc/custom_scheduled_tasks/settings.json` (mode `0600`): the tasks and where to find each app's release |
-| Two systemd units per task | `custom-task-<name>.timer` starts `custom-task-<name>.service` on the schedule. MMX's `systemd_scheduled_job` writes both. |
-| A result file per task | `/var/lib/custom-scheduled-tasks/<name>.json`, rewritten after every run |
+| A wrapper script | `/usr/local/sbin/run_custom_scheduled_task`, a short Python 3 script (Python 3 is already installed on every Stack and Solo server). It looks up the app's live release, runs the command in a one-off container, and records the result. |
+| A settings file | `/etc/custom_scheduled_tasks/settings.json` (mode `0600`), listing the tasks and where to find each app's live release |
+| Two systemd units per task | `custom-task-<name>.timer` triggers `custom-task-<name>.service` on schedule; MMX's `systemd_scheduled_job` manages both. |
+| A result file per task | `/var/lib/custom-scheduled-tasks/<name>.json`, rewritten after each run |
 | A role | `roles/custom_scheduled_tasks/` with `main.yml`, `files/settings.json`, and `files/run_custom_scheduled_task` |
-| A fleet stage | `custom_scheduled_tasks`, inside the `# --- Custom extensions ---` lines |
+| A fleet stage | `custom_scheduled_tasks`, placed inside the `# --- Custom extensions ---` markers |
 | Settings | `custom.scheduled_tasks` in `mmx_project_settings.yml` |
-| An MMWatchdog check file | `mmwatchdog_checks/custom_scheduled_tasks.yml`, with the check group `custom_scheduled_tasks` |
+| An MMWatchdog check file | `mmwatchdog_checks/custom_scheduled_tasks.yml`, defining the check group `custom_scheduled_tasks` |
 | Records | `custom_recipes/scheduled-tasks.md` and an entry under `custom_extensions:` in the checklist file |
 
-**Cost:** $0 a month. Each run uses the memory and CPU of one more app
-container for as long as the command takes. Schedule heavy tasks in a quiet
-hour, and away from the core's own nightly work (`nightly_work_starts_at`),
-such as the backups.
+**Cost:** $0 a month. Each run consumes the memory and CPU of one extra app
+container while the command executes. Schedule heavy tasks during quiet hours
+and away from core nightly jobs (`nightly_work_starts_at`), such as backups.
 
 **Ongoing work:**
 
-- **No change after a deploy.** Each run reads the live release when it
-  starts, so a deploy never needs a change to the timers.
-- A new task, a changed schedule, or a removed task is a settings change and
-  a run of one fleet stage.
-- Read a task's output with `journalctl -u custom-task-<name>.service`, and
-  the next run time with `systemctl list-timers 'custom-task-*'`.
+- **No changes needed on deploy.** Each run inspects the live release when it
+  starts, so app deploys don't require updating any timers.
+- Adding, changing, or removing a task is just a settings edit followed by
+  running one fleet stage.
+- Check task logs with `journalctl -u custom-task-<name>.service`, and view
+  upcoming schedules with `systemctl list-timers 'custom-task-*'`.
 
 ## Data, security, and backups
 
-- **Stateless.** The recipe keeps nothing but the small result file of each
-  task, which it writes again at the next run. Whatever a task changes, it
-  changes in the app's own database, which the core backups already cover.
-- **The same container limits as the app's migrations and web containers.**
-  Each run is `podman run --rm --network host --userns=auto --read-only
-  --cap-drop=all --security-opt=no-new-privileges` with the core's AppArmor
-  profile (`solo-app-containers` on Solo, `monkeymaxxing-app-containers` on
-  the Stack). It mounts the app's `writable_temporary_directories` as empty
-  memory-backed folders, as the app's own containers do.
-- **The app's own settings and secrets, and nothing more.** The container
-  reads the same env files as the app's migrations:
-  `/etc/<app>/<app>_settings.env`, `/etc/<app>/<app>.env`, and the database
-  file: `/etc/<app>/<app>_database.env` on Solo, or
-  `/etc/<app>/<app>_database_direct_to_postgres.env` on the Stack. On the
-  Stack that file connects straight to Postgres, not through PgBouncer, so a
-  task may hold a whole Postgres session, as a migration may.
-- **No new secret, no open port, no firewall rule, no WireGuard
-  connection.** The settings file holds only task names, commands, and
-  schedules. It is still mode `0600`, because commands sometimes hold a
-  customer's name or an ID that nobody else on the server needs to read.
-- **No overlap.** systemd never starts a task's service while the last run
-  of the same task still runs. The program also takes a lock,
-  `/run/custom-scheduled-tasks/<name>.lock`, so a second start by hand waits
-  for nothing and does nothing. A run that passes `timeout_seconds` is
-  stopped and recorded as failed, with exit code `124`.
-- **MMWatchdog checks added**, in the check group `custom_scheduled_tasks`
-  (underscores only, so the triage agent can run it), two for each task:
-  1. `<name>_timer_is_active`: `custom-task-<name>.timer` is active, so the
-     task still has a schedule.
-  2. `<name>_last_run_succeeded_recently`: the last run exited with 0, and a
-     run succeeded within `max_age_hours`. It fails when a run fails, and
-     also when runs stop happening at all, such as after someone stopped the
-     timer by hand.
+- **Stateless.** Apart from each task's small result file (rewritten on every
+  run), this recipe stores no state of its own. Any database changes a task
+  makes live in your app's database and are covered by core backups.
+- **Same container sandbox as web and migration containers.** Each run executes
+  `podman run --rm --network host --userns=auto --read-only --cap-drop=all
+  --security-opt=no-new-privileges` under the core AppArmor profile
+  (`solo-app-containers` on Solo, `monkeymaxxing-app-containers` on the Stack),
+  mounting the app's `writable_temporary_directories` as memory-backed temp
+  folders just like the app's own containers.
+- **Same settings and secrets as app migrations, nothing extra.** The container
+  loads `/etc/<app>/<app>_settings.env`, `/etc/<app>/<app>.env`, and the
+  database file (`/etc/<app>/<app>_database.env` on Solo, or
+  `/etc/<app>/<app>_database_direct_to_postgres.env` on the Stack). On the
+  Stack, that file connects directly to Postgres rather than through PgBouncer,
+  so a task can hold a full Postgres session just like a migration.
+- **No new secrets, open ports, firewall rules, or WireGuard links.** The
+  settings file holds only task names, commands, and schedules, but still uses
+  mode `0600` in case a command includes a customer name or ID that other local
+  accounts shouldn't read.
+- **No overlapping runs.** systemd won't start a task while its previous run is
+  still active, and the wrapper script takes an exclusive lock at
+  `/run/custom-scheduled-tasks/<name>.lock` so a manual start exits cleanly
+  without colliding. Any run exceeding `timeout_seconds` is stopped and recorded
+  as failed with exit code `124`.
+- **MMWatchdog checks added** under the `custom_scheduled_tasks` group
+  (underscores only so the triage agent can trigger it), two per task:
+  1. `<name>_timer_is_active`: confirms `custom-task-<name>.timer` is active so
+     the schedule hasn't been disabled.
+  2. `<name>_last_run_succeeded_recently`: confirms the last run exited `0` and
+     at least one run succeeded within `max_age_hours`, catching both failing
+     runs and stopped timers.
 
-  Both send a `warn` alert. Set `alert_severity` to `sos` for a task whose
-  failure must wake someone, such as billing. A new task counts as
-  succeeded at the moment the role installs it, so the second check alerts
-  only when no run succeeds within `max_age_hours` after that.
+  Both send a `warn` alert by default; set `alert_severity` to `sos` for
+  critical tasks like billing. Newly installed tasks are seeded as succeeded at
+  install time so the second check only alerts if no run succeeds within
+  `max_age_hours` afterward.
 
 ## Apply steps
 
-This recipe touches none of the vault's keys, `sudoers`, `ssh/`, the
-firewall, or the files that the Stack's systems desk update (`ssh desk01-update`)
-watches.
+This recipe doesn't touch vault keys, `sudoers`, `ssh/`, the firewall, or any
+file watched by the Stack's systems desk update (`ssh desk01-update`).
 
-**The coding agent adapts these values:** each task's `name`, `app`,
-`command`, `on_calendar`, `max_age_hours`, and `timeout_seconds`, and on the
-Stack, `run_on_node`.
+**Values the coding agent adapts:** each task's `name`, `app`, `command`,
+`on_calendar`, `max_age_hours`, and `timeout_seconds`, plus `run_on_node` on the
+Stack.
 
-- `name` uses lowercase letters, digits, and underscores, and starts with a
-  letter (`^[a-z][a-z0-9_]*$`). It names the units, the result file, and the
-  checks.
-- `app` is a name under `apps:`.
-- `command` is the program and its arguments, as you would type them. It is
-  split like a shell line (quotes group words) but no shell runs it, so `&&`,
-  `|`, `>`, and `$VARIABLE` do nothing. For a pipeline, put a script in the
-  app and run that script.
-- `on_calendar` is a systemd calendar time, **always ending in `UTC`**, such
-  as `*-*-* 02:30:00 UTC` (every day at 02:30) or `Mon *-*-* 06:00:00 UTC`
-  (Mondays at 06:00). Server schedules are in UTC. Check a value with
-  `systemd-analyze calendar '*-*-* 02:30:00 UTC'`.
-- `max_age_hours` is the longest time without a successful run before the
-  check warns: the time between two runs plus some margin, such as `26` for a
-  daily task and `170` for a weekly one.
-- `timeout_seconds` is the longest one run may take before it is stopped.
-- `run_on_node` (Stack only) names one app server or jobs server that runs
-  the app's containers. Pick a server that is not removed by a scale-down:
-  `app001` or `jobs001`.
+- `name`: lowercase letters, digits, and underscores, starting with a letter
+  (`^[a-z][a-z0-9_]*$`). Used for the systemd units, result file, and check
+  names.
+- `app`: an app name defined under `apps:`.
+- `command`: the command and arguments as you would type them. It's split like a
+  shell line (respecting quotes) without invoking a shell, so `&&`, `|`, `>`,
+  and `$VARIABLE` aren't expanded; for pipelines, put a script in your app and
+  call it here.
+- `on_calendar`: a systemd calendar expression **always ending in `UTC`**, such
+  as `*-*-* 02:30:00 UTC` (daily at 02:30) or `Mon *-*-* 06:00:00 UTC` (Mondays
+  at 06:00). Test expressions with `systemd-analyze calendar '*-*-* 02:30:00 UTC'`.
+- `max_age_hours`: maximum hours allowed without a successful run before
+  alerting - typically the schedule interval plus some margin (such as `26` for
+  daily tasks or `170` for weekly ones).
+- `timeout_seconds`: maximum runtime before the container is stopped.
+- `run_on_node` (Stack only): a single app or jobs server that runs the app's
+  containers and won't be removed during a scale-down, such as `app001` or
+  `jobs001`.
 
 ### 1. The settings, in `mmx_project_settings.yml`
 
-Replace `custom: {}` with the block below. When `custom:` already has other
-keys, add only the `scheduled_tasks:` key under it. On Solo, leave out
-`run_on_node`.
+Replace `custom: {}` with the block below (or add only `scheduled_tasks:` if
+`custom:` already has other entries). Omit `run_on_node` on Solo.
 
 ```yaml
 # mmx_project_settings.yml, between the Custom extensions lines
@@ -526,11 +517,12 @@ On Solo, in `playbooks/solo_server.yml`:
           apparmor_profile: solo-app-containers
 ```
 
-On the Stack, in `playbooks/every_server.yml`. `nodes:` reads `run_on_node`,
-so the stage runs on that one server only. A name that is not in the
-inventory, such as a server that was replaced, stops the run with
-`no node or inventory group named "app001"`, so the tasks never stop
-running without a word: write the new server's name and run again.
+On the Stack, add this stage to `playbooks/every_server.yml`. `nodes:` reads
+`run_on_node` so the stage runs on that server only; if that server name isn't
+in the
+inventory (for example, after replacing a server), MMX fails loudly with
+`no node or inventory group named "app001"` rather than letting tasks stop
+unnoticed. Update `run_on_node` to the new server name and run again.
 
 ```yaml
   - id: custom_scheduled_tasks
@@ -547,28 +539,27 @@ running without a word: write the new server's name and run again.
           apparmor_profile: monkeymaxxing-app-containers
 ```
 
-On a brand-new server, this stage runs before the app's own stage in the
-same run. That is fine: the role only installs the timers, and the first
-run happens at the first scheduled time, after the app is up.
+On a brand-new server, this stage runs ahead of the app's own stage, which is
+fine: the role only installs the timers, and the first scheduled run fires later
+once
+the app is already up.
 
-**Moving the tasks to another Stack server.** To move from `app001` to
-`jobs001`, first run the removal stage from "Clean removal" with
-`nodes: app001`, then change `run_on_node`, and move the check file to the
-new server's group list in step 6. Two servers must never hold the same
-timers.
+**Moving tasks to another Stack server:** To move from `app001` to `jobs001`,
+first run the removal stage from "Clean removal" with `nodes: app001`, then
+update `run_on_node`, and move the check file to the new server's group list in
+step 6 so two servers never hold the same timers.
 
 ### 6. The checks, `mmwatchdog_checks/custom_scheduled_tasks.yml`
 
-Create the file. Then append `custom_scheduled_tasks.yml` to the end of the
-`mmwatchdog_check_files` list that already exists. Never replace the list.
+Create the file below, then append `custom_scheduled_tasks.yml` to your existing
+`mmwatchdog_check_files` list without replacing other entries:
 
-- Solo: in `mmx_project_settings.yml`. A default list then reads
-  `mmwatchdog_check_files: [every_server.yml, postgres_and_backups.yml, apps_and_tunnel.yml, custom_scheduled_tasks.yml]`.
-- Stack: in `inventories/servers.yml`, in the group of the `run_on_node`
-  server: `app_servers` for `app001`, or `jobs_servers` for `jobs001`. The
-  file renders the task checks on the `run_on_node` server only, and an
-  empty file on the other servers of the group, so they never warn about
-  timers they do not have.
+- **Solo:** in `mmx_project_settings.yml` (a default list becomes
+  `mmwatchdog_check_files: [every_server.yml, postgres_and_backups.yml, apps_and_tunnel.yml, custom_scheduled_tasks.yml]`).
+- **Stack:** in `inventories/servers.yml`, under the group containing
+  `run_on_node` (`app_servers` for `app001`, or `jobs_servers` for `jobs001`).
+  The template renders checks only on `run_on_node` and writes an empty file on
+  the group's other servers so they don't alert on timers they don't have.
 
 ```yaml
 {{- /*
@@ -634,24 +625,21 @@ custom_extensions:
     verification: "The four steps of the Verification check section passed."
 ```
 
-Replace `<SHA>` with the full commit you read and the date with the UTC date
-of the applying commit.
+Replace `<SHA>` with the full commit you read and update `applied_on` to the UTC
+date of your applying commit.
 
-Then follow your `AGENTS.md`: run `mmx validate`, commit, publish, run
-`mmx dryrun`, and run. On the Stack, run `every_server`:
-`./server_management_scripts/run_mmx_on_util01 run every_server`. On Solo,
-run `mmx run solo_server`. A later change to the tasks needs only the
-stage: `--only-fleet-stages custom_scheduled_tasks`.
+Next, follow your `AGENTS.md`: run `mmx validate`, commit, push, run
+`mmx dryrun`, and apply (`./server_management_scripts/run_mmx_on_util01 run every_server`
+on the Stack, or `mmx run solo_server` on Solo). Future task updates only need
+`--only-fleet-stages custom_scheduled_tasks`.
 
 ## Verification check
 
-Run these on the server that runs the tasks. On the Stack, use
-`./server_management_scripts/run_mmx_on_util01 run-command --nodes app001 -- COMMAND`
-(the `run_on_node` server). On Solo, use
-`mmx run-command --nodes solo_server -- COMMAND`. The examples use the task
-`nightly_cleanup`.
+Run these checks on the server executing the tasks (`./server_management_scripts/run_mmx_on_util01 run-command --nodes app001 -- COMMAND`
+for your `run_on_node` server on the Stack, or `mmx run-command --nodes solo_server -- COMMAND`
+on Solo). The examples below use `nightly_cleanup`.
 
-1. **The timer is set, for the right time:**
+1. **The timer is scheduled at the right time:**
 
    ```sh
    systemctl list-timers 'custom-task-*' --no-pager
@@ -660,9 +648,9 @@ Run these on the server that runs the tasks. On the Stack, use
    Expected: one line for each task, such as `custom-task-nightly_cleanup.timer`,
    with the next run at the UTC time of its `on_calendar`.
 
-2. **One run by hand works.** This runs the task now, exactly as the timer
-   will. Ask the person first when the task changes data, such as a billing
-   sweep: it runs for real.
+2. **Trigger one manual run.** This executes the task immediately, just as the
+   timer will - ask the person first if the task modifies live data such as a
+   billing sweep.
 
    ```sh
    systemctl start custom-task-nightly_cleanup.service
@@ -736,17 +724,20 @@ Run these on the server that runs the tasks. On the Stack, use
    ```
 
 2. **Remove the checks.** Remove `custom_scheduled_tasks.yml` from each
-   `mmwatchdog_check_files` list that you appended it to, keeping the other
-   entries. MMX then removes the check group. Delete
-   `mmwatchdog_checks/custom_scheduled_tasks.yml`.
-3. **Remove the settings.** Delete the `scheduled_tasks:` key under
-   `custom:`. When it was the only key, write `custom: {}` again.
-4. **Run it.** Commit, publish, and run `every_server` (Solo:
-   `solo_server`). Check that `systemctl list-timers 'custom-task-*'` lists
-   nothing, and that `ls /etc/custom_scheduled_tasks /var/lib/custom-scheduled-tasks
-   /usr/local/sbin/run_custom_scheduled_task` fails.
-5. **Delete the rest in a second commit.** Remove the
-   `remove_the_custom_scheduled_tasks` stage, the folder
-   `roles/custom_scheduled_tasks/`, `custom_recipes/scheduled-tasks.md`, and
-   the `scheduled-tasks` entry of `custom_extensions:`. Run `mmx validate`,
-   commit, and publish. The system is then the same as before.
+   `mmwatchdog_check_files` list where you added it (keeping all other entries),
+   then delete `mmwatchdog_checks/custom_scheduled_tasks.yml`. MMX removes the
+   check group on the next run.
+3. **Remove the settings.** Delete `scheduled_tasks:` under `custom:`, restoring
+   `custom: {}` if it was the only key.
+4. **Apply and verify.** Commit, push, and run `every_server` (or `solo_server`
+   on Solo). Confirm `systemctl list-timers 'custom-task-*'` returns nothing and
+   `ls /etc/custom_scheduled_tasks /var/lib/custom-scheduled-tasks /usr/local/sbin/run_custom_scheduled_task`
+   fails.
+5. **Clean up the remaining files in a second commit.** Remove the
+   `remove_the_custom_scheduled_tasks` stage, `roles/custom_scheduled_tasks/`,
+   `custom_recipes/scheduled-tasks.md`, and the `scheduled-tasks` entry in
+   `custom_extensions:`. Run `mmx validate`, commit, and push - the system is
+   now back to its original state.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

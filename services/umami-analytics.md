@@ -14,80 +14,75 @@ vetted_method: live-checkpoint
 
 # Add Umami web analytics
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe runs [Umami](https://umami.is/), an open-source web analytics
-program, at its own host name, such as `analytics.example.com`. Your site
-loads Umami's small script, which counts page views and visitors without
-cookies. Umami keeps its data in a new database, `umami`, on the Postgres
-server you already run, so the core backups cover it.
+This recipe runs [Umami](https://umami.is/), an open-source web analytics tool,
+on its own host name (such as `analytics.example.com`). Your site loads Umami's
+small script to count page views and visitors without cookies, and Umami stores
+its data in a new `umami` database on your existing Postgres server so core
+backups cover it automatically.
 
 ## When to use this (and when you don't need it)
 
-Use this recipe when you want to know which pages people read, where they
-come from, and how many there are, and you want that data on your own
-servers instead of a third party's. Umami sets no cookie and stores no IP
-address, which often removes the need for a cookie banner. Check that with
-your own legal adviser for your country.
+Use this recipe when you want to see which pages people read, where they come
+from, and how many visitors you get - while keeping that data on your own
+servers instead of a third party's. Because Umami sets no cookies and doesn't
+store IP addresses, you often won't need a cookie banner (check with your own
+legal adviser for your country).
 
 You may not need it:
 
-- **Cloudflare Web Analytics** is free, needs no server, and is one switch
-  in Cloudflare's dashboard for a host name that is already proxied. It
-  shows page views, referrers, and countries. Choose it when that is all you
-  want to know: it costs nothing to run or to update.
+- **Cloudflare Web Analytics** is free, needs no server, and turns on with one
+  switch in Cloudflare's dashboard for any proxied host name. It reports page
+  views, referrers, and countries - choose it if that's all you need, since it
+  costs nothing to run or update.
 - **Your app's own logs and metrics** already count requests per route.
-- **Umami Cloud**, the hosted service of Umami's makers, has a free tier.
-  Choose it when you want Umami's reports without running Umami yourself.
+- **Umami Cloud**, hosted by Umami's makers, has a free tier if you want
+  Umami's reports without running it yourself.
 
-Choose this recipe when you want Umami's reports (events, funnels, goals,
-several sites in one place) and want the data in your own database.
+Choose this recipe when you want Umami's reports (events, funnels, goals, and
+multiple sites in one dashboard) stored in your own database.
 
 ## What it adds and what it costs
 
 | Part | What it is |
 | --- | --- |
-| A container | `custom-umami.container`, a Podman Quadlet file, which systemd runs as `custom-umami.service` on `127.0.0.1:3000` |
-| Software | Umami's official image, `ghcr.io/umami-software/umami:3.5.0`, pinned by its SHA-256 digest, and the `podman` package, which the core installs anyway |
-| A database | The role `umami` and the database `umami` on your existing Postgres, with one login rule in `/etc/postgresql/pg_hba_custom_umami.conf` |
-| Two vault secrets | The database password and Umami's `APP_SECRET`, both random. Step 2 names them for each product. |
+| A container | `custom-umami.container`, a Podman Quadlet file run by systemd as `custom-umami.service` on `127.0.0.1:3000` |
+| Software | Umami's official image, `ghcr.io/umami-software/umami:3.5.0`, pinned by SHA-256 digest, plus the `podman` package the core installs anyway |
+| A database | The role `umami` and database `umami` on your existing Postgres, with one login rule in `/etc/postgresql/pg_hba_custom_umami.conf` |
+| Two vault secrets | The database password and Umami's `APP_SECRET`, both randomly generated (step 2 names them for each product) |
 | Two roles | `roles/custom_umami_database/main.yml` and `roles/custom_umami/` (`main.yml` and `files/umami.env`) |
-| Fleet stages | On Solo, one stage, `custom_umami`. On the Stack, two: `custom_umami_database` on the database servers and `custom_umami` where the tunnel connector runs. Both inside the `# --- Custom extensions ---` lines. |
+| Fleet stages | On Solo, one stage (`custom_umami`). On the Stack, two (`custom_umami_database` on database servers and `custom_umami` where the tunnel connector runs), both inside `# --- Custom extensions ---`. |
 | One setting | `custom.umami` in `mmx_project_settings.yml` |
 | An MMWatchdog check file | `mmwatchdog_checks/custom_umami.yml`, with the check group `custom_umami` |
-| Edits to core files | One route in the core's `cloudflared_config.yml`, one restore-drill query in the app's settings, and, on the Stack only, the app's `secrets_from_vault` and three `app_secrets` lines (step 2). |
-| Cloudflare | One proxied DNS record, and, as this recipe recommends, a Cloudflare Access application in front of the dashboard |
+| Edits to core files | One route in `cloudflared_config.yml`, one restore-drill query in the app's settings, and (on the Stack only) `secrets_from_vault` plus `app_secrets` lines (step 2) |
+| Cloudflare | One proxied DNS record and, as recommended below, a Cloudflare Access application protecting the dashboard |
 
-**Cost:** $0 a month in new servers. Umami uses about 200 to 400 MB of
-memory on each server that runs it; measure it with
-`systemctl status custom-umami.service`. Each page view is one small row in
-Postgres, so a site with a million page views a month adds a few hundred
-megabytes a year to the database and its backups. Cloudflare Access is free
-for up to 50 people.
+**Cost:** $0 a month in new servers. Umami uses about 200 to 400 MB of memory
+on each server where it runs (measure it with
+`systemctl status custom-umami.service`). Each page view adds one small row in
+Postgres, so a million page views a month adds a few hundred megabytes a year
+to the database and its backups. Cloudflare Access is free for up to 50 users.
 
 **Ongoing work:**
 
-- **Updates are yours.** The image is pinned, so Umami's security fixes do
-  not arrive by themselves. Watch Umami's releases on GitHub. To update, put
-  the new tag and its digest in `custom.umami.image` and run the
-  `custom_umami` stage. Umami changes its own tables at start (Prisma
-  migrations), so read the release notes first, and update in a quiet hour.
-- **The tunnel restarts once** when you add the route, as for any change to
-  `cloudflared_config.yml`. With one tunnel connector, such as on Solo,
+- **Updates are yours.** Because the image is pinned by digest, Umami security
+  fixes don't arrive automatically. Watch Umami's GitHub releases; to update,
+  put the new tag and digest in `custom.umami.image` and run the `custom_umami`
+  stage. Umami runs Prisma schema migrations at startup, so read the release
+  notes first and update during a quiet hour.
+- **The tunnel restarts once** when you add the route, as with any edit to
+  `cloudflared_config.yml`. With a single tunnel connector (such as on Solo),
   requests drop for a few seconds.
-- **Data grows forever unless you trim it.** Umami keeps every event. Delete
-  old data in Umami's settings for a website when you no longer need it.
+- **Data grows until you trim it.** Umami keeps every event indefinitely; prune
+  old data in Umami's website settings when you no longer need it.
 
 ## Data, security, and backups
 
-**Stateful, and covered by the core backups.** Umami keeps everything in the
-database `umami` on your existing Postgres. The container itself keeps
-nothing. So the core's continuous pgBackRest backups, with their locked
-retention, and the weekly restore check cover Umami's data with no new
-backup job. pgBackRest backs up the whole Postgres cluster, every database
-in it, so a restore brings `umami` back with your app's data, to the same
-moment.
+**Stateful, and covered by core backups.** Umami keeps all its state in the
+`umami` database on your existing Postgres server, while the container itself
+is stateless. That means your core continuous pgBackRest backups (with locked
+retention) and weekly restore drill cover Umami with no extra backup job.
+Because pgBackRest backs up the entire Postgres cluster, a restore brings
+`umami` back alongside your app's data at the exact same point in time.
 
 **Proving the restore.** Step 7 adds one query to your app's
 `restore_drill_check_queries`:
@@ -96,108 +91,103 @@ moment.
 select exists (select 1 from pg_database where datname = 'umami')
 ```
 
-The weekly restore check then fails if a restored backup lacks the `umami`
-database. The query runs in the app's own database, and reads the cluster's
-list of databases, which every database can see. pgBackRest restores the
-cluster byte for byte, so the tables inside `umami` come back with it.
+The weekly restore check fails if a restored backup is missing the `umami`
+database. The query runs inside your app's database and reads the cluster-wide
+database catalog, which any database can see; because pgBackRest restores the
+cluster byte for byte, the tables inside `umami` come back with it.
 
-**No open port.** Umami listens on `127.0.0.1:3000` only. Umami's default
-startup script (`scripts/start-docker.sh`) forces `HOSTNAME=0.0.0.0`, so the
-Quadlet overrides `Exec=` to run the same database check and tracker update
-and then start `node server.js` with `HOSTNAME=127.0.0.1`. The tunnel
-connector that the core already runs carries `analytics.example.com` in from
-Cloudflare. The recipe adds no firewall rule and no WireGuard connection:
+**No open port.** Umami listens on `127.0.0.1:3000` only. Because Umami's
+default startup script (`scripts/start-docker.sh`) forces `HOSTNAME=0.0.0.0`,
+the Quadlet overrides `Exec=` to run the same database check and tracker update
+before launching `node server.js` with `HOSTNAME=127.0.0.1`. Your existing
+Cloudflare Tunnel connector routes `analytics.example.com` straight to
+`127.0.0.1:3000`, and this recipe adds no firewall rules or WireGuard peers:
 
-- On Solo, Umami reaches Postgres at `solo01`'s own WireGuard address, as the
-  app does.
-- On the Stack, Umami runs on the app servers and reaches the database
-  servers over the WireGuard connection and firewall rule that the apps
-  already use for port 5432.
+- On Solo, Umami connects to Postgres over `solo01`'s WireGuard address, just
+  like your app.
+- On the Stack, Umami runs on the app servers and reaches Postgres over the
+  WireGuard link and port 5432 firewall rule your apps already use.
 
 **One login rule in Postgres.** `/etc/postgresql/pg_hba_custom_umami.conf`
-lets the role `umami` log in to the database `umami` only, with its
-password, only from where Umami runs: `solo01`'s own address, or the app
-servers' address range. The core's `pg_hba.conf` includes it with one
-`include_if_exists` line, the same way it includes the apps' own rules.
+allows the `umami` role to connect only to the `umami` database, with its
+password, and only from where Umami runs (`solo01`'s address or the app
+servers' address range). The core `pg_hba.conf` loads it via `include_if_exists`,
+just like your apps' own rules.
 
-**A locked-down container.** It has the same limits as the app's own
-containers: a read-only file system with memory-backed `/tmp` and
-`.next/cache`, `UserNS=auto` (root inside is not root on the server; the
-image already runs as its own account, `nextjs`), no Linux capability,
-`NoNewPrivileges=true`, and the core's AppArmor profile for app containers.
-`DISABLE_TELEMETRY=1` and `DISABLE_UPDATES=1` stop Umami from reporting to
-its makers and from checking for new versions.
+**A locked-down container.** Umami runs with the same confinement as your app
+containers: a read-only file system with memory-backed `/tmp` and `.next/cache`,
+`UserNS=auto` (so root inside isn't root on the host, and the image already
+runs as `nextjs`), all Linux capabilities dropped, `NoNewPrivileges=true`, and
+the core AppArmor profile for app containers. `DISABLE_TELEMETRY=1` and
+`DISABLE_UPDATES=1` stop Umami from phoning home or checking for new releases.
 
 > [!CAUTION]
 > **Umami starts with the account `admin` and the password `umami`.**
-> Anyone who reaches the dashboard can sign in with them. Step 9 puts the
-> dashboard behind Cloudflare Access before the address is public, and step
-> 11 changes the password at the first sign-in. Do not skip either.
+> Anyone who can reach the dashboard can sign in with them. Step 9 puts the
+> dashboard behind Cloudflare Access before the address goes public, and step
+> 11 changes the password at first sign-in. Do not skip either step.
 
-**Secrets.** Two random values, both in the vault, never in Git:
+**Secrets.** Two random values live in the vault and never touch Git:
 
-- The database password of the role `umami`.
-- `APP_SECRET`, with which Umami signs its sign-in tokens.
+- The database password for the `umami` role.
+- `APP_SECRET`, which Umami uses to sign login tokens.
 
-They reach one file, `/etc/custom_umami/umami.env` (mode `0600`, owner
-`root`), which Podman passes to the container. On the Stack they also reach
-the app's own secrets file, `/etc/shop/shop.env`, because the Stack gives a
-vault key to servers only through an app's `secrets_from_vault` (step 2).
+Both are written to `/etc/custom_umami/umami.env` (mode `0600`, owner `root`),
+which Podman passes to the container. On the Stack, they also appear in your
+app's own secrets file (such as `/etc/shop/shop.env`), because the Stack only
+delivers vault keys to app servers via an app's `secrets_from_vault` (step 2).
 
-**MMWatchdog checks added**, in the check group `custom_umami` (underscores
-only, so the triage agent can run it):
+**MMWatchdog checks added** in check group `custom_umami` (underscores only so
+the triage agent can invoke it):
 
 1. `umami_container_runs`: `custom-umami.service` is active.
-2. `umami_answers_on_loopback`: `http://127.0.0.1:3000/api/heartbeat`
-   answers 200.
+2. `umami_answers_on_loopback`: `http://127.0.0.1:3000/api/heartbeat` returns
+   HTTP 200.
 3. `umami_public_address_answers`: `https://analytics.example.com/api/heartbeat`
-   answers 200 through Cloudflare. It fails when the route, the DNS record,
-   or the Access bypass for the heartbeat is missing.
-4. `umami_reaches_its_database`: a new line in Umami's log that says it
-   cannot reach Postgres, or cannot write to it. On the Stack this is the
-   sign of a database failover (see the note in step 6).
+   returns HTTP 200 through Cloudflare (fails if the tunnel route, DNS record,
+   or Access bypass for the heartbeat is missing).
+4. `umami_reaches_its_database`: watches Umami's logs for new lines saying it
+   can't reach or write to Postgres - on the Stack, that's the signal that a
+   database failover happened (see the note in step 6).
 
-All four send a `warn` alert: the site works without analytics. Change
-`alert_severity` to `sos` to be woken.
+All four send a `warn` alert because your site keeps working without analytics.
+Change `alert_severity` to `sos` if you want to be woken up.
 
 ## Apply steps
 
 > [!WARNING]
-> **This recipe adds vault keys** and, on the Stack, changes the app's
-> `secrets_from_vault` and three `app_secrets` lines outside the extension
-> block. It also changes the core's `cloudflared_config.yml` and adds a
-> public address. The coding agent tells the person all of this, and waits
-> for yes, before it starts. It touches no `sudoers`, no `ssh/`, no firewall
-> rule, and no file that the Stack's systems desk update (`ssh desk01-update`)
-> watches.
+> **This recipe adds vault keys** and, on the Stack, adds entries to your app's
+> `secrets_from_vault` and `app_secrets` outside the custom extensions block.
+> It also edits `cloudflared_config.yml` and creates a public DNS address. Your
+> coding agent tells you all of this and waits for your yes before starting.
+> This recipe never touches `sudoers`, `ssh/`, firewall rules, or any file
+> watched by the Stack's systems desk update (`ssh desk01-update`).
 
-**The coding agent adapts these values:** the host name
-(`analytics.example.com`, in a domain that is already at Cloudflare), the
-app's name (`shop`), and `listen_port` when something on the server already
-uses 3000 (`ss -tlnp | grep ':3000'` shows nothing when it is free).
+**Values your coding agent adapts:** the host name (`analytics.example.com`, on
+a domain already managed by Cloudflare), your app's name (`shop`), and
+`listen_port` if another service already uses port 3000 (`ss -tlnp | grep ':3000'`
+prints nothing when it's free).
 
-**Where it runs on the Stack.** The Umami container runs where the tunnel
-connector runs: on every app server, one server at a time. Each app
-server's `cloudflared` sends `analytics.example.com` to its own
-`127.0.0.1:3000`, so each app server needs its own Umami. All of them share
-the one `umami` database. Umami changes its tables at start; the stage starts
-one server at a time, and Prisma's migrations take a Postgres lock, so two
-starts never change the tables at once.
+**Where it runs on the Stack.** Umami runs wherever the tunnel connector runs:
+on every app server, rolled out one server at a time. Each app server's
+`cloudflared` forwards `analytics.example.com` to its own `127.0.0.1:3000`, so
+each app server runs an Umami container sharing the single `umami` database.
+Rolling out one server at a time - combined with Prisma's Postgres migration
+lock - ensures two starts never migrate tables concurrently.
 
-**This recipe covers a Stack whose tunnel runs on the app servers only.**
-Load-balancer servers have no firewall rule to the database servers, so
-Umami cannot run there. Before the team adds load-balancer servers, the
-coding agent either removes this recipe or extends it with a
-`connections_between_server_pools` line from `load_balancer_servers` to
-`database_servers` on port 5432 and a second login rule for their range.
-That is a firewall change, so it asks the person first. Without it, the
-load-balancer servers' `cloudflared` would send some analytics requests to
-a port where nothing listens.
+**App-server tunnel setups only.** Load-balancer servers don't have a firewall
+rule to reach Postgres, so Umami can't run on them out of the box. Before
+adding load-balancer servers, either remove this recipe or extend it with a
+`connections_between_server_pools` rule from `load_balancer_servers` to
+`database_servers` on port 5432 plus a second `pg_hba` login rule for their
+subnet (a firewall change, so your coding agent asks you first). Otherwise, the
+load-balancer servers' `cloudflared` would forward analytics requests to an
+empty port.
 
 ### 1. The settings, in `mmx_project_settings.yml`
 
-Replace `custom: {}` with the block below. When `custom:` already has other
-keys, add only the `umami:` key under it.
+Replace `custom: {}` with the block below. If `custom:` already holds other
+keys, add only `umami:` beneath it.
 
 ```yaml
 # mmx_project_settings.yml, between the Custom extensions lines
@@ -214,8 +204,8 @@ keys, add only the `umami:` key under it.
 
 ### 2. The secrets
 
-**On Solo,** the coding agent makes both values itself, at random, inside
-MMX. Neither is printed:
+**On Solo,** your coding agent generates both random values directly inside
+MMX without printing either:
 
 ```sh
 set-up-solo-services secrets generate --repo-dir . --key umami_database_password --length 48
@@ -224,12 +214,11 @@ set-up-solo-services secrets generate --repo-dir . --key umami_APP_SECRET --leng
 
 **Check:** `set-up-solo-services secrets list --repo-dir .` lists both keys.
 
-**On the Stack,** the person's `ssh desk01-secrets` makes only the keys that
-an app lists under `secrets_from_vault`, so Umami's two values are listed
-under the app, as `UMAMI_DATABASE_PASSWORD` and `UMAMI_APP_SECRET`. The
-vault keys are then `shop_UMAMI_DATABASE_PASSWORD` and `shop_UMAMI_APP_SECRET`.
-The cost: the app's own containers also get both values in their
-environment, and the app ignores them.
+**On the Stack,** `ssh desk01-secrets` only generates keys declared under an
+app's `secrets_from_vault`, so list `UMAMI_DATABASE_PASSWORD` and
+`UMAMI_APP_SECRET` under your app (creating vault keys
+`shop_UMAMI_DATABASE_PASSWORD` and `shop_UMAMI_APP_SECRET`). The trade-off:
+your app's own containers also receive both env vars and ignore them.
 
 ```yaml
 # mmx_project_settings.yml, in apps.shop.secrets_from_vault
@@ -239,11 +228,10 @@ environment, and the app ignores them.
           where_the_value_comes_from: generated_by_the_setup
 ```
 
-The Stack refuses to run while an app's `secrets_from_vault` name is
-missing from `app_secrets:`. Add two lines to each of the three
-`app_secrets:` lists in `playbooks/every_server.yml`, in the stages
-`jobs_server`, `app_server`, and `app_server_on_staging01`, beside the app's
-other secrets:
+Because the Stack refuses to run if a key in `secrets_from_vault` is missing
+from `app_secrets:`, add two lines to each of the three `app_secrets:` blocks
+in `playbooks/every_server.yml` (`jobs_server`, `app_server`, and
+`app_server_on_staging01`) alongside the app's other secrets:
 
 ```yaml
 # playbooks/every_server.yml, in the app_secrets of jobs_server and app_server
@@ -257,12 +245,12 @@ other secrets:
             shop_UMAMI_APP_SECRET: "{{ .secrets.staging_shop_UMAMI_APP_SECRET }}"
 ```
 
-These lines are outside the `# --- Custom extensions ---` lines. Record
-them under `## Custom extensions` in your systems repository's `AGENTS.md`.
-Commit and push. Then the person runs `ssh desk01-secrets`, which makes the
-keys at random and pushes the vault. **Check:**
+Because those edits sit outside `# --- Custom extensions ---`, note them under
+`## Custom extensions` in your systems repository's `AGENTS.md`. Commit and
+push, then run `ssh desk01-secrets` to generate the random values and push the
+vault. **Check:**
 `ssh desk01-agent sudo -n -u servers-mmx run-mmx-on-the-servers secrets usage`
-lists both keys, and not as `not defined`.
+lists both keys without marking them `not defined`.
 
 ### 3. The database role, `roles/custom_umami_database/main.yml`
 
@@ -592,13 +580,13 @@ there.
 
 > [!NOTE]
 > **After a database failover on the Stack.** Your app finds the new primary
-> by itself, because its `DATABASE_URL` lists every database server. Umami's
-> database library (Prisma) takes one server only, so Umami keeps using the
-> server that took writes at the last run. After a failover, Umami cannot
-> record visits, and the check `umami_reaches_its_database` warns. Run the
-> two stages again, and Umami follows the new primary:
+> automatically because its `DATABASE_URL` lists every database server. Umami's
+> Prisma client only accepts a single host, so it keeps pointing at whichever
+> database server took writes on the last MMX run. After a failover, Umami
+> stops recording visits and `umami_reaches_its_database` warns; re-run both
+> stages so Umami switches to the new primary:
 > `./server_management_scripts/run_mmx_on_util01 run every_server --only-fleet-stages custom_umami_database,custom_umami`.
-> With one database server, which is the Stack's default, this never happens.
+> With a single database server (the Stack default), this doesn't happen.
 
 ### 7. The restore proof, in the app's settings
 
@@ -665,8 +653,8 @@ check_groups:
 
 ### 9. The route, the dashboard's protection, and the DNS record
 
-**The route in the tunnel.** Open the core's tunnel routes and add one route
-above the catch-all line `- service: http_status:404`:
+**The route in the tunnel.** Open the core tunnel config and add this route
+above the catch-all `- service: http_status:404`:
 
 - Stack: `roles/tunnel_connector_and_caddy/files/cloudflared_config.yml`
 - Solo: `roles/apps_and_tunnel/files/cloudflared_config.yml`
@@ -677,41 +665,39 @@ above the catch-all line `- service: http_status:404`:
     service: http://127.0.0.1:3000
 ```
 
-The host name and the port must match `host_name` and `listen_port` in step 1.
-Record the edit under `## Custom extensions` in your systems repository's
-`AGENTS.md`: the file now differs from the core's.
+Keep the host name and port in sync with `host_name` and `listen_port` from
+step 1, and note the edit under `## Custom extensions` in your systems
+repository's `AGENTS.md` because this file now differs from core.
 
-**Cloudflare Access in front of the dashboard (recommended).** The person
-does this in Cloudflare's dashboard, under Zero Trust, Access,
-Applications, **before** the DNS record exists:
+**Cloudflare Access in front of the dashboard (recommended).** Set this up in
+Cloudflare's dashboard under Zero Trust, Access, Applications **before**
+creating the DNS record:
 
-1. A self-hosted application for `analytics.example.com`, all paths, with
-   an Allow policy for the team's email addresses. Only the team then
-   reaches the sign-in page and the reports. Set the application's session
-   duration to 30 days (`720h`) and allow the same sign-in methods as the
-   Stack's private pages (Passkeys and One-time PIN). Cloudflare's default
-   session lasts 24 hours.
-2. A second self-hosted application for the same host name, with the paths
-   `script.js`, `api/send`, and `api/heartbeat`, and a Bypass policy for
-   Everyone. Visitors' browsers load the script and send their page views
-   there, and MMWatchdog's public check reads the heartbeat. Access applies
-   the more specific path first.
+1. Create a self-hosted application for `analytics.example.com` (all paths)
+   with an Allow policy for your team's email addresses so only your team can
+   reach the login page and reports. Set session duration to 30 days (`720h`)
+   instead of Cloudflare's 24-hour default, and allow the same sign-in methods
+   as the Stack's private pages (Passkeys and One-time PIN).
+2. Create a second self-hosted application for the same host name covering the
+   paths `script.js`, `api/send`, and `api/heartbeat`, with a Bypass policy for
+   Everyone. That lets visitors' browsers load the script and send page views
+   and lets MMWatchdog reach the public heartbeat (Access evaluates more
+   specific paths first).
 
-Without Access, the sign-in page is public. Then do step 11 within minutes
-of adding the DNS record, before anyone else finds the address.
+Without Access, the login page is exposed publicly - if you skip Access, finish
+step 11 immediately after adding the DNS record before anyone else finds it.
 
-**The DNS record at Cloudflare.** Add a proxied CNAME record for the host
-name, to the same tunnel that your app uses: `analytics` →
-`TUNNEL_ID.cfargotunnel.com`, with "Proxied" on, the same way the setup
-made the DNS record of your app's host name. Tell the person first: this
-adds a public address.
+**The DNS record at Cloudflare.** Add a proxied CNAME record pointing to your
+app's tunnel (`analytics` → `TUNNEL_ID.cfargotunnel.com`, with "Proxied" on),
+just like your app's DNS record. Confirm with the owner first, since this
+creates a public address.
 
 ### 10. Record it and run
 
-Save this recipe as `custom_recipes/umami-analytics.md` with `source_url`,
-`source_commit`, and `applied_on` at the top. Add an entry to
-`custom_extensions:` in your checklist file (`monkeymaxxing_stack_checklist.yml`
-or `monkeymaxxing_solo_checklist.yml`):
+Save a copy of this recipe as `custom_recipes/umami-analytics.md` with
+`source_url`, `source_commit`, and `applied_on` at the top, and add an entry
+under `custom_extensions:` in your checklist file
+(`monkeymaxxing_stack_checklist.yml` or `monkeymaxxing_solo_checklist.yml`):
 
 ```yaml
 custom_extensions:
@@ -725,35 +711,34 @@ custom_extensions:
     verification: "The six steps of the Verification check section passed."
 ```
 
-Replace `<SHA>` with the full commit you read and the date with the UTC date
-of the applying commit.
+Replace `<SHA>` with the full commit hash you read and `applied_on` with the
+UTC date of the applying commit.
 
-Then follow your `AGENTS.md`: run `mmx validate`, commit, publish, run
-`mmx dryrun`, and run in a quiet hour (the tunnel restarts). On the Stack, run
-`./server_management_scripts/run_mmx_on_util01 run every_server`. On Solo,
-run `mmx run solo_server`.
+Follow your `AGENTS.md`: run `mmx validate`, commit, publish, preview with
+`mmx dryrun`, and apply during a quiet hour (since the tunnel restarts). On the
+Stack, run `./server_management_scripts/run_mmx_on_util01 run every_server`; on
+Solo, run `mmx run solo_server`.
 
 ### 11. Change the password, and add the site
 
-The person signs in at `https://analytics.example.com/login` as `admin`
-with the password `umami`, and at once changes the password in Settings,
-Profile, to a long one from their password manager. Then they add a website
-in Settings, Websites, and copy its tracking code into the app's page
-layout, such as:
+Sign in at `https://analytics.example.com/login` as `admin` with password
+`umami`, and immediately change it in Settings, Profile to a long password from
+your password manager. Then add your site in Settings, Websites and paste its
+tracking script into your app's page layout, for example:
 
 ```html
 <script defer src="https://analytics.example.com/script.js" data-website-id="WEBSITE_ID"></script>
 ```
 
-When the app sends a `Content-Security-Policy` header, add
-`https://analytics.example.com` to its `script-src` and `connect-src`.
+If your app sends a `Content-Security-Policy` header, add
+`https://analytics.example.com` to both `script-src` and `connect-src`.
 
 ## Verification check
 
-Run steps 1, 2, and 4 on a server that runs Umami (an app server on the
-Stack, or `solo01` on Solo). On the Stack, use
-`./server_management_scripts/run_mmx_on_util01 run-command --nodes app_servers -- COMMAND`.
-On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
+Run steps 1, 2, and 4 on a server running Umami (an app server on the Stack, or
+`solo01` on Solo) using
+`./server_management_scripts/run_mmx_on_util01 run-command --nodes app_servers -- COMMAND`
+on the Stack or `mmx run-command --nodes solo_server -- COMMAND` on Solo.
 
 1. **Only the loopback address listens:**
 
@@ -761,20 +746,19 @@ On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
    ss -tlnp | grep ':3000'
    ```
 
-   Expected: exactly one line, with `127.0.0.1:3000`. A line with
-   `0.0.0.0:3000`, `*:3000`, or `[::]:3000` means the recipe is wrong: stop
-   and fix it.
+   Expected: one line showing `127.0.0.1:3000`. If you see `0.0.0.0:3000`,
+   `*:3000`, or `[::]:3000`, stop and fix the Quadlet before continuing.
 
-2. **Umami answers on the loopback address:**
+2. **Umami answers on loopback:**
 
    ```sh
    curl -fsS http://127.0.0.1:3000/api/heartbeat
    ```
 
-   Expected: exit code 0 and a short JSON answer, such as `{"ok":true}`.
+   Expected: exit code 0 and a short JSON response such as `{"ok":true}`.
 
 3. **The public address works, and the dashboard is protected.** From any
-   computer:
+   machine:
 
    ```sh
    curl -fsS https://analytics.example.com/api/heartbeat
@@ -782,10 +766,10 @@ On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
    curl -sS -o /dev/null -w '%{http_code}\n' https://analytics.example.com/login
    ```
 
-   Expected: the same JSON answer; `200` for the script; and, with Access,
-   a redirect (`302`) to Cloudflare Access for `/login`. A `404` from
-   Cloudflare means the route is missing or does not match. A DNS error
-   means the DNS record is not done.
+   Expected: the same heartbeat JSON, HTTP `200` for `script.js`, and (with
+   Access enabled) a `302` redirect to Cloudflare Access for `/login`. A `404`
+   from Cloudflare means the tunnel route is missing or mismatched; a DNS error
+   means the CNAME record isn't in place yet.
 
 4. **MMWatchdog is happy:**
 
@@ -793,45 +777,46 @@ On Solo, use `mmx run-command --nodes solo_server -- COMMAND`.
    sudo mmwatchdog check-now custom_umami --count-as-scheduled-run --json
    ```
 
-   Expected: exit code 0, with the four checks `umami_container_runs`,
+   Expected: exit code 0 with all four checks (`umami_container_runs`,
    `umami_answers_on_loopback`, `umami_public_address_answers`, and
-   `umami_reaches_its_database` healthy.
+   `umami_reaches_its_database`) healthy.
 
-5. **The data is in Postgres.** Open a page of your site in a browser, then,
-   on `solo01` or on the Stack's primary database server:
+5. **Data is landing in Postgres.** Visit a page on your site in a browser,
+   then run on `solo01` or the Stack's primary database server:
 
    ```sh
    runuser -u postgres -- psql --no-psqlrc --dbname umami --tuples-only --command "select count(*) from website_event"
    ```
 
-   Expected: a number above 0.
+   Expected: a count greater than 0.
 
-6. **The password is changed.** Signing in as `admin` with `umami` fails.
+6. **The default password no longer works.** Signing in as `admin` with `umami`
+   fails.
 
-The next weekly restore check proves the backup: its result lists
+The next weekly restore drill confirms backup coverage when its result marks
 `the_umami_analytics_database_came_back` as passed.
 
 ## Clean removal
 
-Remove everything, in this order, so no alert fires while it goes.
+Remove everything in this order so no alerts fire during teardown.
 
-1. **Keep the old numbers, if the team wants them.** Dropping the database
-   deletes every page view Umami recorded. The core backups keep it only
-   until their retention ends. To keep it for longer, dump it first, on
-   `solo01` or the Stack's primary database server, and move the file to
-   wherever the team keeps records:
+1. **Archive the data first, if you want to keep it.** Dropping the database
+   deletes all recorded page views, and core backups only retain them until
+   their retention window expires. To keep a copy longer, dump `umami` on
+   `solo01` or the Stack's primary database server and move the file to your
+   long-term archive:
 
    ```sh
    runuser -u postgres -- pg_dump --format=custom --dbname umami --file /var/lib/postgresql/umami-final.dump
    ```
 
-2. **Remove the public side.** Delete the tracking code from the app and
-   deploy. Delete the proxied CNAME record and both Cloudflare Access
-   applications. Remove the route (the `hostname:` line, the `service:` line,
-   and their comment) from `cloudflared_config.yml`.
-3. **Swap the stages for removal stages.** In the `# --- Custom extensions ---`
-   block, replace the Umami stages with these, in this order: the container
-   goes first, so no session holds the database open when it is dropped.
+2. **Remove the public side.** Strip the tracking script from your app and
+   deploy, delete the proxied CNAME record and both Cloudflare Access
+   applications, and remove the Umami route (its `hostname:`, `service:`, and
+   comment lines) from `cloudflared_config.yml`.
+3. **Swap in the removal stages.** Inside `# --- Custom extensions ---`,
+   replace the Umami stages with these in order so the container stops before
+   dropping the database (preventing active sessions from blocking the drop):
 
    ```yaml
      - id: remove_the_custom_umami_container
@@ -893,26 +878,29 @@ Remove everything, in this order, so no alert fires while it goes.
                POSTGRESQL_MAJOR_VERSION: "{{ .vars.postgresql_major_version }}"
    ```
 
-   Write the image you had in `custom.umami.image`. The stages leave the
-   `podman` package in place: the core installs it for the apps.
-4. **Remove the checks, the restore query, and the settings.** Remove
-   `custom_umami.yml` from each `mmwatchdog_check_files` list, keeping the
-   other entries, and delete `mmwatchdog_checks/custom_umami.yml`. Remove
-   `the_umami_analytics_database_came_back` from the app's
-   `restore_drill_check_queries`. Delete the `umami:` key under `custom:`;
-   when it was the only key, write `custom: {}` again. On the Stack, remove
-   `UMAMI_DATABASE_PASSWORD` and `UMAMI_APP_SECRET` from the app's
-   `secrets_from_vault` and the six `app_secrets` lines from step 2.
-5. **Run it.** Commit, publish, and run `every_server` (Solo:
-   `solo_server`). Check that `systemctl status custom-umami.service` says
-   the unit could not be found, that `ss -tlnp | grep ':3000'` prints
-   nothing, and that
+   Match `IMAGE` to what you had in `custom.umami.image`. These stages leave
+   the `podman` package installed because core uses it for your apps.
+4. **Remove checks, restore query, and settings.** Delete `custom_umami.yml`
+   from each `mmwatchdog_check_files` list (keeping the other entries) and
+   remove `mmwatchdog_checks/custom_umami.yml`. Remove
+   `the_umami_analytics_database_came_back` from `restore_drill_check_queries`.
+   Delete `umami:` under `custom:` (restoring `custom: {}` if nothing else
+   remains). On the Stack, remove `UMAMI_DATABASE_PASSWORD` and
+   `UMAMI_APP_SECRET` from the app's `secrets_from_vault` along with the six
+   `app_secrets` lines from step 2.
+5. **Run the removal.** Commit, publish, and run `every_server` (or
+   `solo_server` on Solo). Confirm `systemctl status custom-umami.service`
+   reports the unit can't be found, `ss -tlnp | grep ':3000'` prints nothing,
+   and
    `runuser -u postgres -- psql --no-psqlrc --tuples-only --command "select count(*) from pg_database where datname = 'umami'"`
    prints `0`.
-6. **Delete the rest in a second commit.** Remove both removal stages, the
-   folders `roles/custom_umami/` and `roles/custom_umami_database/`,
-   `custom_recipes/umami-analytics.md`, the `umami-analytics` entry of
-   `custom_extensions:`, and the notes under `## Custom extensions` in
-   `AGENTS.md`. The vault keys stay in the vault, unused, which does no harm.
-   Run `mmx validate`, commit, and publish. The system is then the same as
-   before.
+6. **Clean up the leftover files in a second commit.** Remove both removal
+   stages, `roles/custom_umami/`, `roles/custom_umami_database/`,
+   `custom_recipes/umami-analytics.md`, the `umami-analytics` entry in
+   `custom_extensions:`, and the Umami notes under `## Custom extensions` in
+   `AGENTS.md`. Unused vault keys can stay in the vault harmlessly. Run
+   `mmx validate`, commit, and publish - your system is back to its previous
+   state.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

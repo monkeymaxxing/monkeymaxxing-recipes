@@ -14,33 +14,29 @@ vetted_method: live-checkpoint
 
 # Watch Postgres for table bloat and slow queries
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
-This recipe adds one MMWatchdog check file with two checks on the database
-server. The first check warns when a table in an app's database holds too
-many dead rows, which is how table bloat starts. The second check warns when
-an app query that runs often takes too long on average.
+This recipe adds an MMWatchdog check file with two checks on your database
+server. The first warns when an app table accumulates too many dead rows (where
+table bloat starts), and the second warns when a frequently run app query
+becomes too slow on average.
 
 ## When to use this (and when you don't need it)
 
-The core already watches Postgres: it checks that Postgres answers, that
-connections and transaction IDs stay below their limits, and that backups and
-archiving work. It does not look inside the apps' tables or at the apps'
-queries. Two slow problems can grow there without any core alert:
+The core already checks that Postgres responds, that connections and
+transaction IDs stay within limits, and that backups and WAL archiving work,
+but it doesn't inspect your apps' tables or queries. Two gradual problems
+can build up there without triggering any core alert:
 
 - **Dead rows.** When a row is updated or deleted, Postgres keeps the old
-  version as a "dead row" until vacuum clears it. Autovacuum, Postgres's own
-  background cleaner, normally keeps up. When it is blocked, such as by a
-  transaction that stays open for hours, dead rows pile up. The table then
-  grows on disk, scans get slower, and the space is not given back to the
-  operating system later.
-- **Slow queries.** A query that took 20 ms when the table was small can take
-  2 seconds a year later, because an index is missing. Users feel it before
-  anyone sees it in a graph.
+  version as a "dead row" until vacuum clears it. Autovacuum normally keeps
+  up, but if something blocks it - such as a transaction left open for hours -
+  dead rows pile up. The table swells on disk, scans slow down, and that space
+  isn't returned to the operating system later.
+- **Slow queries.** A query that took 20 ms when a table was small can take
+  2 seconds a year later because of a missing index, and users feel it long
+  before anyone spots it on a graph.
 
-Use this recipe when your apps have tables that grow and change every day,
-and you want a daytime warning before those problems reach users.
+Use this recipe when your apps have tables that grow and churn every day and
+you want a daytime warning before those issues hit users.
 
 You don't need it while your database is small and young: tables under
 10 MB, a handful of users, and queries you just wrote. You also don't need it
@@ -59,7 +55,7 @@ What it does not do:
 
 ## What it adds and what it costs
 
-It costs $0. It adds no server, no package, and no container.
+This recipe costs $0 and adds no server, package, or container.
 
 It adds:
 
@@ -73,25 +69,24 @@ It adds:
   Solo (the checks run on `solo01`).
 - Settings under `custom.postgres_bloat_and_slow_queries:` in
   `mmx_project_settings.yml`.
-- The Postgres extension `pg_stat_statements`, which records the time of each
-  query. On the Stack it is already there: pg_auto_failover loads it on every
-  database server and creates it when it creates the cluster. On Solo the
-  recipe adds one fleet stage that loads it, restarts Postgres once, and
-  creates the extension.
+- The Postgres extension `pg_stat_statements`, which tracks execution timing
+  per query. On the Stack, `pg_auto_failover` already preloads and creates it
+  on every database server. On Solo, the recipe adds one fleet stage that loads
+  it, restarts Postgres once, and creates the extension.
 
 Costs to know:
 
-- **One Postgres restart on Solo.** Loading `pg_stat_statements` takes a
-  restart. The apps lose their database connections for a few seconds and
-  reconnect by themselves. Apply it in a quiet hour. The Stack needs no
+- **One Postgres restart on Solo.** Loading `pg_stat_statements` requires a
+  restart, so apps briefly lose their database connections for a few seconds
+  and reconnect automatically. Apply it during a quiet hour. The Stack needs no
   restart.
-- **A little memory and CPU.** `pg_stat_statements` keeps up to 5,000 query
-  shapes in shared memory, a few megabytes, and adds a small cost to each
-  query. Most teams cannot measure the difference. The checks themselves read
-  Postgres's statistics views and run in well under a second.
-- **Ongoing work.** A warning asks for a person: find what blocks vacuum, or
-  add an index to a slow query. Tune the limits after the first weeks, so the
-  check warns about real problems only.
+- **Minimal memory and CPU overhead.** `pg_stat_statements` tracks up to 5,000
+  query shapes in shared memory (a few megabytes) with negligible per-query
+  overhead. The checks themselves only read Postgres statistics views and
+  finish well under a second.
+- **Ongoing work.** When a warning fires, a person investigates what is
+  blocking vacuum or adds an index for the slow query. Tune the thresholds
+  after the first few weeks so alerts reflect real problems only.
 
 ## Data, security, and backups
 
@@ -121,12 +116,12 @@ normal check readings.
   `statement_timeout` of 20 seconds, so a check never runs for long.
 - **Network:** none. The recipe opens no port and adds no firewall rule and no
   WireGuard connection.
-- **Replicas on the Stack.** The dead-row check skips a standby replica,
-  because only the primary counts dead rows, and passes there with "standby
-  replica; skipped". After a failover, the new primary's check takes over by
-  itself. The slow-query check runs on every database server, and each
-  server reports the queries that ran on it. A replica that serves reads
-  (`operating_procedures/send_reads_to_replicas.md`) reports its slow reads.
+- **Replicas on the Stack.** The dead-row check skips standby replicas with
+  "standby replica; skipped" because only the primary tracks dead rows, and
+  after a failover the new primary takes over automatically. The slow-query
+  check runs on every database server so each server reports its own slow
+  queries - including read replicas if you route reads to them
+  (`operating_procedures/send_reads_to_replicas.md`).
 - **Check group name:** `custom_postgres_bloat_and_slow_queries`. It uses
   underscores only and matches `^[a-z0-9_]+$`, so on the Stack the triage
   agent can run
@@ -139,16 +134,16 @@ normal check readings.
 
 ## Apply steps
 
-**On the Stack**, this recipe changes no core file in the normal case:
-`pg_stat_statements` is already loaded. Step 2 checks that. If step 2 finds
-it missing, the fix changes `roles/database_server/main.yml`, a core file,
-and restarts Postgres. The coding agent then stops and asks the person
-before going on.
+**On the Stack**, this recipe normally changes no core file because
+`pg_stat_statements` is already loaded. Step 2 verifies that; if
+`pg_stat_statements` is missing, the fix edits `roles/database_server/main.yml`
+(a core file) and restarts Postgres, so your coding agent stops and asks before
+proceeding.
 
-**On Solo**, the recipe adds one custom fleet stage, which writes
-`/etc/postgresql/17/main/conf.d/20-custom-pg-stat-statements.conf` and
-restarts `postgresql@17-main` once. It edits no core file. The coding agent
-tells the person about the short restart before running it.
+**On Solo**, the recipe adds one custom fleet stage that writes
+`/etc/postgresql/17/main/conf.d/20-custom-pg-stat-statements.conf` and restarts
+`postgresql@17-main` once, without touching any core file. Your coding agent
+warns you about that brief restart before running the stage.
 
 The recipe touches no vault key, `sudoers`, `ssh/`, or file that the Stack's
 systems desk update (`ssh desk01-update`) watches.
@@ -616,3 +611,6 @@ of the apply steps added `shared_preload_libraries` to
 `postgres-bloat-and-slow-queries` entry from `custom_extensions:` in the
 checklist file. Run `mmx validate`, commit, and publish. The system is then
 the same as before.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

@@ -9,9 +9,6 @@ author: monkeymaxxing
 
 # Add media worker servers for heavy jobs
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 This recipe adds a new server pool, `media_worker_servers`, with one server,
 `media001`. It runs your app's own container image with a second worker
 command, such as `bin/media-jobs`, that takes only the heavy jobs: video
@@ -56,7 +53,7 @@ problem, do that instead. It is a Stack step with no new pool.
 | A new server pool | `media_worker_servers`, with one server, `media001`, at `10.20.8.1`, in the address block `10.20.8.0/24` |
 | Software | Podman and the app's own image, as on the jobs servers. FFmpeg, ImageMagick, or a model runtime goes **inside the app's image**, from the image's own Debian packages. Nothing new is downloaded on the server. With a GPU: Debian's NVIDIA driver and NVIDIA's Container Toolkit ([GPU servers](#gpu-servers)). |
 | A container | `shop-media-jobs.service`: the app's image at a pinned tag, running `bin/media-jobs`, with a systemd CPU and memory limit and a scratch folder that is emptied at every start |
-| Network | WireGuard peers between `media001` and the database servers, and a firewall rule on each database server that opens TCP `5432` to `media001`, through one line of `connections_between_server_pools`. `media001` reaches R2 over outbound HTTPS, which every server already may. |
+| Network | WireGuard peers between `media001` and the database servers, and a firewall rule on each database server that opens TCP `5432` to `media001`, through one line of `connections_between_server_pools`. `media001` reaches R2 over outbound HTTPS, which is already allowed on every server. |
 | One Postgres login rule | One line in `roles/database_server/files/pg_hba_logins_of_the_apps.conf`, so the app's database role may log in from `10.20.8.0/24`. This file is outside the extension block. Step 3 explains why. |
 | A role | `roles/custom_media_worker_server/main.yml` |
 | A fleet stage | `custom_media_worker_server` in `playbooks/every_server.yml`, inside the `# --- Custom extensions ---` lines |
@@ -84,18 +81,18 @@ with the price, before it creates the server.
   the new tag and runs `every_server` (step 8). The Stack already requires
   every migration to keep the running release working, so a media worker
   that is one release behind keeps working.
-- **Reboots.** Debian's security updates install by themselves. A new
-  kernel needs a reboot. While `media001` is the only server of its pool,
-  the Stack's automatic weekly maintenance never reboots it: it reboots
-  only the servers of a pool of two or more. MMWatchdog's `no_reboot_waits`
-  check warns after 30 days that a reboot waits on `media001`. Then the
-  coding agent runs
+- **Reboots.** Debian security updates install automatically, and kernel
+  updates require a reboot. While `media001` is the only server in its pool,
+  the Stack's automatic weekly maintenance won't reboot it because weekly
+  maintenance only reboots pools with two or more servers. After 30 days,
+  MMWatchdog's `no_reboot_waits` check warns that `media001` is waiting for a
+  reboot. Your coding agent then runs
   `./server_management_scripts/run_mmx_on_util01 run reboot_servers_after_updates`
   inside the maintenance window (`maintenance_window` in
   `mmx_project_settings.yml`, Wednesday 03:00 UTC for 120 minutes by
-  default). The media job that runs at that moment stops, and the queue
-  runs it again after the reboot. With `media002` too, the weekly
-  maintenance reboots them one at a time by itself.
+  default). Any media job in flight stops and gets retried from the queue
+  after the reboot. Once you add `media002`, weekly maintenance reboots
+  `media001` and `media002` one at a time automatically.
 - **Database connections.** Each media worker holds Postgres connections.
   Keep the media command's pool small, such as 2 connections, so the
   Stack's sum of connections stays under 70 of Postgres's 100.
@@ -117,12 +114,12 @@ with the price, before it creates the server.
   every time the container starts, so a crash leaves nothing behind for
   long.
 
-So `media001` needs no backup and no restore drill. A lost `media001` is
-replaced by a new server with
+Because nothing unique lives on it, `media001` needs no backup or restore
+drill. If `media001` fails, replace it with a new server using
 [Add a server](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/add_a_server.md),
-and the jobs it was running run again. The triage agent's replacement
-playbooks replace only app, jobs, and load-balancer servers, so a person
-replaces a failed `media001`.
+and any jobs it was running will be retried from the queue. The triage
+agent's replacement playbooks only cover app, jobs, and load-balancer
+servers, so a person replaces a failed `media001`.
 
 **Never keep the only copy of a file on `media001`.** If a job's result
 exists only on the scratch disk, a reboot loses it. Upload the result to R2
@@ -139,15 +136,15 @@ out:
 | Outbound HTTPS to R2 (`<account>.r2.cloudflarestorage.com`) | Already allowed on every server |
 | MMWatchdog on `media001` | Already part of every server |
 
-The media workers connect to Postgres directly on port `5432`, never
-through PgBouncer on `6432`. Reason: a long media job often holds its
-database session across transactions, which PgBouncer's transaction mode
-does not keep.
+Media workers connect to Postgres directly on port `5432` rather than through
+PgBouncer on `6432`, because a long media job often holds its database
+session across transactions, which PgBouncer's transaction mode doesn't
+preserve.
 
-**Secrets.** `media001` gets exactly the app's existing secrets, the same
-ones the jobs servers get: the database password and the R2 keys among
-them. They come from the vault into `/etc/shop/shop.env` (mode `0600`,
-owner `root`) and never into Git. This recipe adds no new vault key.
+**Secrets.** `media001` gets the app's existing secrets, the same ones the
+jobs servers get (including the database password and R2 keys). They come
+from the vault into `/etc/shop/shop.env` (mode `0600`, owner `root`) and
+never enter Git. This recipe adds no new vault key.
 
 **The container** keeps every protection of the Stack's job containers: a
 read-only file system, its own unprivileged user range (`UserNS=auto`), no
@@ -155,14 +152,12 @@ Linux capabilities, no new privileges, and the Stack's AppArmor profile
 `monkeymaxxing-app-containers`. The only writable disk path is `/scratch`.
 
 **Limits.** systemd caps the container at `cpu_limit_percent` of one core
-and `memory_limit_megabytes` of memory. Reason: the server must keep enough
-CPU and memory for SSH, WireGuard, and MMWatchdog while a transcode runs,
-so a person can still log in and the checks still report. A job that passes
-the memory limit is killed by the kernel. MMWatchdog's
-`out_of_memory_kills` check, which every server already has, warns about
-it, and the queue runs the job again. A job that is killed every time is a
-job too large for the server: give the server more memory, or split the
-job.
+and `memory_limit_megabytes` of RAM so SSH, WireGuard, and MMWatchdog keep
+enough headroom during a transcode for you to log in and for checks to
+report. If a job exceeds the memory limit, the kernel kills it, MMWatchdog's
+built-in `out_of_memory_kills` check warns you, and the queue retries the
+job. A job that gets killed repeatedly is too large for the server - either
+give the server more memory or split the work into smaller jobs.
 
 **MMWatchdog.** One new file, `mmwatchdog_checks/custom_media_worker.yml`.
 Every group name uses underscores only, so it matches `^[a-z0-9_]+$` and the
@@ -675,7 +670,7 @@ LOCKED`. Each media job:
    job done,
 5. deletes its scratch folder.
 
-A job that stops half way runs again from step 1, so make it safe to run
+A job that stops halfway runs again from step 1, so make it safe to run
 twice: a second upload under the same new key replaces the first.
 
 **B. Add the command `bin/media-jobs`,** which starts the queue's worker for
@@ -851,9 +846,9 @@ stop and ask the person. Never turn the profile off.
 
 ## Verification check
 
-Run these on the laptop, after the apply steps. They only read. Each
-command goes through `ssh desk01-agent`, in the desk's checkout of your
-systems repository. None of them prints a secret.
+Run these read-only commands on your laptop after the apply steps. Each
+command goes through `ssh desk01-agent` in the desk's checkout of your
+systems repository, and none of them prints a secret.
 
 **1. The firewall and WireGuard:**
 
@@ -916,8 +911,9 @@ change" says.
    `MEDIA_JOBS_RUN_HERE: "true"` in `apps.shop.env` and run `every_server`.
    **Check:** a new media job runs in the ordinary job container.
 2. **Remove `media001`** with `operating_procedures/remove_a_server.md`
-   (`server_name: media001`). The person agrees to the destroy. Nothing on
-   the server needs saving: running jobs run again on the ordinary worker.
+   (`server_name: media001`), confirming the server destruction when
+   prompted. Nothing on the server needs saving because any in-flight jobs
+   will retry on the ordinary worker.
 3. **In one commit, remove the rest:**
    - the fleet stage `custom_media_worker_server` from
      `playbooks/every_server.yml` (keep the boundary comments);
@@ -943,3 +939,6 @@ change" says.
    `cat /etc/postgresql/pg_hba_logins_of_the_apps.conf` show no
    `10.20.8.` address. MMWatchdog has no `custom_media_worker` group
    (`mmwatchdog status --json` on any remaining server).
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

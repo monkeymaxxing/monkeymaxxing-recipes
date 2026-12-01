@@ -9,186 +9,94 @@ author: monkeymaxxing
 
 # Add Plausible web analytics
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
+This recipe runs [Plausible Community Edition](https://github.com/plausible/community-edition) - open-source, cookie-free web analytics - on its own host name such as `plausible.example.com`. Your site loads Plausible's lightweight tracking script, which sends page views back to your server. Plausible splits its storage across two databases:
 
-This recipe runs [Plausible Community Edition](https://github.com/plausible/community-edition),
-open-source web analytics without cookies, at its own host name, such as
-`plausible.example.com`. Your site loads Plausible's small script, which
-sends each page view to Plausible. Plausible keeps two kinds of data:
-
-- **Accounts, sites, and settings** go into a new database, `plausible`,
-  on the Postgres you already run, so the core's backups cover them.
-- **Page views and events** go into ClickHouse, on the analytics server
-  that [Add a ClickHouse analytics server](clickhouse-analytics-pool.md)
-  adds. That recipe backs ClickHouse up every night to a locked Backblaze
-  B2 bucket and proves the restore every week. **Apply it first**, with the
-  values in step 1 below.
+- **Accounts, sites, and settings** live in a new `plausible` database on your existing Postgres server, so the Stack's core backups cover them automatically.
+- **Page views and events** live in ClickHouse on the analytics server added by [Add a ClickHouse analytics server](clickhouse-analytics-pool.md), which backs ClickHouse up nightly to a locked Backblaze B2 bucket and proves restores every week. **Apply that recipe first**, using the values in step 1 below.
 
 ## When to use this (and when you don't need it)
 
-Use this recipe when you want Plausible's reports on your own servers:
-pages, sources, countries, devices, goals, funnels, and many sites in one
-dashboard, with the data in your own accounts. Plausible sets no cookie,
-which often removes the need for a cookie banner. Check that with your own
-legal adviser for your country.
+Use this recipe when you want Plausible's reports - pages, sources, countries, devices, goals, funnels, and multiple sites in one dashboard - hosted in your own accounts. Because Plausible sets no cookies, many sites don't need a cookie banner (confirm with your legal adviser for your jurisdiction).
 
-**Most teams need something lighter.** Plausible needs ClickHouse, so it
-needs a new server with 8 GB of memory, a second database to upgrade, and a
-second backup. Choose the lightest tool that answers your questions:
+**Most teams are better served by something lighter.** Plausible requires ClickHouse, which means adding an 8 GB server, a second database engine to upgrade, and a second backup pipeline. Pick the lightest option that answers your questions:
 
-- **Cloudflare Web Analytics** is free, needs no server, and is one switch
-  in Cloudflare's dashboard for a host name that is already proxied.
-- **[Add Umami web analytics](umami-analytics.md)** gives similar reports
-  (pages, sources, events, funnels) with its data in your existing
-  Postgres: no new server and no new backup. Postgres handles millions of
-  page views a month without trouble.
-- **Plausible's own hosted service** runs the same program for a monthly
-  fee, with no server to run.
+- **Cloudflare Web Analytics** is free, needs no server, and turns on with one toggle in Cloudflare's dashboard for any proxied hostname.
+- **[Add Umami web analytics](umami-analytics.md)** gives similar reports (pages, sources, events, funnels) backed by your existing Postgres - no extra server and no extra backup pipeline. Postgres handles millions of page views a month easily.
+- **Plausible's hosted service** runs the same software for a monthly fee with zero servers to maintain.
 
-Choose this recipe when the team wants Plausible's dashboard in particular,
-and the cost of the new server is worth it to you, for example because the
-sites send tens of millions of page views a month, or because the team
-already uses Plausible and wants to keep its reports.
+Pick this recipe when you specifically want Plausible's dashboard and the extra server is worth it - for instance, if your sites get tens of millions of page views a month or your team already uses Plausible and wants to keep its reports.
 
 ## What it adds and what it costs
 
 | Part | What it is |
 | --- | --- |
-| Everything from the ClickHouse recipe | The server `analytics001` at `10.20.7.1`, ClickHouse, the locked B2 bucket, the nightly backup, the weekly restore check, and their checks |
-| A container | `custom-plausible.container`, a Podman Quadlet file, which systemd runs as `custom-plausible.service` on `analytics001`, on its WireGuard address, `10.20.7.1:8000` |
-| Software | Plausible's official image, `ghcr.io/plausible/community-edition:v3.2.2`, pinned by its SHA-256 digest, and the `podman` package from Debian |
-| A Postgres database | The role `plausible` and the database `plausible` on your existing Postgres, with one login rule in `/etc/postgresql/pg_hba_custom_plausible.conf` |
-| Network | Three lines in `connections_between_server_pools`: the tunnel's servers to `analytics001` on TCP `8000`, and `analytics001` to the database servers on TCP `5432` |
-| Two vault secrets | `shop_PLAUSIBLE_DATABASE_PASSWORD` and `shop_PLAUSIBLE_SECRET_KEY_BASE`, both random (named for your app: `<app>_PLAUSIBLE_...`) |
+| Everything from the ClickHouse recipe | `analytics001` at `10.20.7.1`, ClickHouse, the locked B2 bucket, nightly backups, weekly restore checks, and their MMWatchdog checks |
+| Container | `custom-plausible.container` (a Podman Quadlet unit) managed by systemd as `custom-plausible.service` on `analytics001`, bound to its WireGuard address `10.20.7.1:8000` |
+| Software | Plausible's official image `ghcr.io/plausible/community-edition:v3.2.2`, pinned by SHA-256 digest, plus Debian's `podman` package |
+| Postgres database | Role `plausible` and database `plausible` on your existing Postgres, with one login rule in `/etc/postgresql/pg_hba_custom_plausible.conf` |
+| Network | Three rules in `connections_between_server_pools`: tunnel servers to `analytics001` on TCP `8000`, and `analytics001` to database servers on TCP `5432` |
+| Two vault secrets | `shop_PLAUSIBLE_DATABASE_PASSWORD` and `shop_PLAUSIBLE_SECRET_KEY_BASE`, both random (prefixed with your app name: `<app>_PLAUSIBLE_...`) |
 | Two roles | `roles/custom_plausible_database/main.yml` and `roles/custom_plausible/` (`main.yml` and `files/plausible.env`) |
-| Two fleet stages | `custom_plausible_database` on the database servers and `custom_plausible` on the analytics servers, inside the `# --- Custom extensions ---` lines |
-| One setting | `custom.plausible` in `mmx_project_settings.yml` |
-| An MMWatchdog check file | `mmwatchdog_checks/custom_plausible.yml`, with the check group `custom_plausible` |
-| Edits to core files | One route in the core's `cloudflared_config.yml`, one restore-drill query in the app's settings, the app's `secrets_from_vault`, and six `app_secrets` lines |
-| Cloudflare | One proxied DNS record, and a Cloudflare Access application in front of the dashboard, with a bypass for the tracking script and the event address |
+| Two fleet stages | `custom_plausible_database` on database servers and `custom_plausible` on analytics servers, inside the `# --- Custom extensions ---` block |
+| Setting | `custom.plausible` in `mmx_project_settings.yml` |
+| MMWatchdog check file | `mmwatchdog_checks/custom_plausible.yml`, defining check group `custom_plausible` |
+| Edits to core files | One route in `cloudflared_config.yml`, one restore-drill query in app settings, two entries in `secrets_from_vault`, and six `app_secrets` lines |
+| Cloudflare | One proxied DNS record and a Cloudflare Access app protecting the dashboard, with bypass rules for the tracking script and event endpoint |
 
-**Cost:** the ClickHouse recipe's server and backups, roughly €10 to €20 a
-month for the server and about a dollar a month of B2 storage for a
-few gigabytes of events. Plausible itself uses about 300 to 600 MB of
-memory on `analytics001`. Measure it with
-`systemctl status custom-plausible.service`. Its Postgres database stays
-small: accounts, sites, and goals, not page views. Cloudflare Access is free
-for up to 50 people.
+**Cost:** the ClickHouse server and backups - roughly €10 to €20/month for the server plus around $1/month of B2 storage for a few gigabytes of events. Plausible itself uses roughly 300 to 600 MB of RAM on `analytics001` (check with `systemctl status custom-plausible.service`), and its Postgres database stays tiny since it only stores accounts, sites, and goals. Cloudflare Access is free for up to 50 users.
 
 **Ongoing work:**
 
-- **Updates are yours.** The image and the ClickHouse packages are pinned.
-  Watch [Plausible's releases](https://github.com/plausible/community-edition/releases).
-  To update, read the release notes, run a ClickHouse backup by hand, put
-  the new tag and digest in `custom.plausible.image`, and run the
-  `custom_plausible` stage. Plausible changes its tables in Postgres and in
-  ClickHouse at start. When a release's `compose.yml` names a newer
-  ClickHouse, update ClickHouse first, as the ClickHouse recipe says.
-- **Reboots** of `analytics001` work as the ClickHouse recipe says: a
-  reminder after 30 days, and a reboot in the maintenance window. Page
-  views sent while Plausible is down are lost.
-- **Data grows forever unless you trim it.** Delete a site's old data in
-  its settings when you no longer need it.
+- **You handle updates.** Both the Plausible image and ClickHouse packages are pinned. Follow [Plausible's releases](https://github.com/plausible/community-edition/releases): read the release notes, trigger a manual ClickHouse backup, update `custom.plausible.image` with the new tag and digest, and run the `custom_plausible` stage. Plausible runs its Postgres and ClickHouse migrations on startup. If a release's `compose.yml` requires a newer ClickHouse version, upgrade ClickHouse first following the ClickHouse recipe.
+- **Reboots** of `analytics001` follow the ClickHouse recipe: a 30-day reminder and a maintenance-window reboot. Page views arriving while Plausible is down aren't buffered and will be missed.
+- **Data grows until you trim it.** Delete old site data from site settings once you no longer need it.
 
 ## Data, security, and backups
 
-**Stateful, in two places, and both are backed up.**
+**Stateful in two places, both backed up.**
 
-- **Postgres.** The database `plausible` holds accounts, sites, goals, and
-  shared links. The core's continuous pgBackRest backups, with their locked
-  retention, cover it with no new backup job, because pgBackRest backs up
-  every database in the cluster. Step 8 adds one query to the core's weekly
-  restore drill, so the drill fails if a restored backup lacks the
-  `plausible` database.
-- **ClickHouse.** The database `plausible_events_db` holds every page view
-  and event, and the sessions built from them. The ClickHouse recipe backs
-  it up every night to its locked B2 bucket, and its weekly restore check
-  restores the newest backup as a throwaway database and checks that the
-  table `events_v2` has at least as many rows as before the backup.
+- **Postgres:** the `plausible` database stores accounts, sites, goals, and shared links. Core continuous pgBackRest backups (with locked retention) cover every database in the cluster automatically, and step 8 adds a query to the weekly restore drill so it fails if `plausible` is missing.
+- **ClickHouse:** `plausible_events_db` stores every page view, event, and computed session. The ClickHouse recipe backs it up nightly to its locked B2 bucket, and the weekly restore check loads the newest backup into a throwaway database to confirm `events_v2` has at least as many rows as before the backup.
 
-The container itself keeps nothing that matters. Plausible keeps a small
-cache (its copy of a free country database, and the visitors' current
-sessions across a restart) in memory, under `/var/lib/plausible`.
+The container itself holds no durable state - Plausible keeps a small in-memory cache under `/var/lib/plausible` for its bundled country database and active visitor sessions across restarts.
 
-**After a lost `analytics001`,** replace it and restore ClickHouse as the
-ClickHouse recipe's "Bringing the data back after a lost server" says. The
-Postgres data never left `db01`. Page views between the last nightly
-backup and the loss are gone.
+**If `analytics001` is lost,** replace the server and restore ClickHouse using the ClickHouse recipe's "Bringing the data back after a lost server" section. Postgres data never leaves `db01`; only page views since the last nightly backup are lost.
 
-**No open port.** Plausible listens on `analytics001`'s WireGuard address,
-`10.20.7.1:8000`, and nowhere else. Cloudflare's tunnel connector already
-runs on your app servers (or your load-balancer servers). Its new route
-sends `plausible.example.com` to `http://10.20.7.1:8000` over WireGuard.
-ClickHouse stays on `127.0.0.1` for Plausible, which reaches it from the same
-server.
+**No open public ports.** Plausible listens only on `analytics001`'s WireGuard IP (`10.20.7.1:8000`). Cloudflare's tunnel connector on your app servers (or load-balancer servers) forwards `plausible.example.com` to `http://10.20.7.1:8000` over WireGuard, while Plausible talks to ClickHouse locally over `127.0.0.1`.
 
 | Connection | Where it comes from |
 | --- | --- |
-| TCP `8000` on `analytics001`, from every app server | A line in `connections_between_server_pools`, from `app_servers` |
-| The same from the load-balancer servers | A second line, from `load_balancer_servers`. It opens nothing while the team has no load-balancer server. |
-| TCP `5432` on the database servers, from `analytics001` | A third line, from `analytics_servers` to `database_servers`, and the login rule below |
-| Plausible to ClickHouse | Inside `analytics001`, over `127.0.0.1:8123`, so it needs no rule |
+| TCP `8000` on `analytics001` from every app server | Rule in `connections_between_server_pools` from `app_servers` |
+| TCP `8000` on `analytics001` from load-balancer servers | Second rule from `load_balancer_servers` (opens nothing if you don't run load balancers) |
+| TCP `5432` on database servers from `analytics001` | Third rule from `analytics_servers` to `database_servers`, paired with the login rule below |
+| Plausible to ClickHouse | Local inside `analytics001` over `127.0.0.1:8123` (no firewall rule needed) |
 
-**One login rule in Postgres.** `/etc/postgresql/pg_hba_custom_plausible.conf`
-lets the role `plausible` log in to the database `plausible` only, with its
-password, only from the analytics servers' address block. The core's
-`pg_hba.conf` includes it with one `include_if_exists` line.
+**Scoped Postgres login.** `/etc/postgresql/pg_hba_custom_plausible.conf` allows role `plausible` to log in only to database `plausible`, with its password, from the analytics subnet. Core `pg_hba.conf` loads it via `include_if_exists`.
 
-**A locked-down container.** It has the same limits as the app's own
-containers: a read-only file system with memory-backed `/tmp` and
-`/var/lib/plausible`, `UserNS=auto` (root inside is not root on the
-server, and the image already runs as its own account), no Linux capability,
-`NoNewPrivileges=true`, and the core's AppArmor profile for app containers.
-Because the core's `every_server` role loads that AppArmor profile and the
-`containers` user-ID range only on app, jobs, and staging servers, this
-role installs them on `analytics001` as well.
+**Locked-down container.** Plausible runs under the same hardening as your app containers: read-only root filesystem with tmpfs mounts for `/tmp` and `/var/lib/plausible`, `UserNS=auto` (container root isn't host root, and the image already runs unprivileged), all Linux capabilities dropped, `NoNewPrivileges=true`, and the Stack's app-container AppArmor profile. Because core `every_server` only installs that AppArmor profile and the `containers` subuid/subgid range on app, jobs, and staging servers, this role installs them on `analytics001` too.
 
-**Secrets.** Two random values, both in the vault, never in Git:
+**Secrets.** Two random secrets live in the encrypted vault and never in Git:
 
-- The database password of the role `plausible`.
-- `SECRET_KEY_BASE`, with which Plausible signs its sign-in sessions.
-  Plausible also derives the key that protects its two-factor sign-in codes
-  from it, so the recipe needs no `TOTP_VAULT_KEY`.
+- The password for the `plausible` Postgres role.
+- `SECRET_KEY_BASE`, which signs Plausible's login sessions and derives the key protecting two-factor codes (so no separate `TOTP_VAULT_KEY` is needed).
 
-They reach `/etc/custom_plausible/plausible.env` on `analytics001` (mode
-`0600`, owner `root`), which Podman passes to the container. They also reach
-the app's own secrets file, `/etc/shop/shop.env`, because the Stack gives
-a vault key to servers only through an app's `secrets_from_vault`. The app
-ignores them.
+MMX writes them to `/etc/custom_plausible/plausible.env` on `analytics001` (mode `0600`, owned by `root`) for Podman. Because the Stack distributes vault keys to servers through an app's `secrets_from_vault`, they also appear in `/etc/shop/shop.env`, where your app ignores them.
 
-**Who can sign in.** Plausible's dashboard sits behind Cloudflare Access
-(step 10), which asks for a passkey (Touch ID, Face ID, or a security key)
-or a code sent by email, and keeps the session for 30 days, as the Stack's
-own private pages do. Only the tracking script, the event address, and the
-health address stay public. Plausible's own sign-in, with two-factor
-codes, sits behind Access as a second lock. `DISABLE_REGISTRATION=invite_only`
-lets only the first person register, and later people only by invitation.
+**Access control.** Plausible's dashboard sits behind Cloudflare Access (step 10), requiring a passkey (Touch ID, Face ID, or security key) or one-time email code with a 30-day session, matching the Stack's other private pages. Only the tracking script, event endpoint, and health endpoint remain public. Plausible's own login and two-factor auth sit behind Access as a second layer, and `DISABLE_REGISTRATION=invite_only` lets only the first person register (everyone else needs an invite).
 
 > [!CAUTION]
 > **The first person to open `/register` becomes Plausible's owner.** Step
 > 10 puts the dashboard behind Cloudflare Access before the address is
 > public, and step 12 registers the owner at once. Do not skip either.
 
-**MMWatchdog checks added**, in the check group `custom_plausible`
-(underscores only, so the triage agent can run it):
+**MMWatchdog checks added** under group `custom_plausible` (underscores only so the triage agent can run it):
 
-1. `plausible_container_runs`: `custom-plausible.service` is active.
-2. `plausible_is_ready`: `http://10.20.7.1:8000/api/system/health/ready`
-   answers 200, which Plausible sends only when it reaches Postgres and
-   ClickHouse.
-3. `plausible_public_address_answers`:
-   `https://plausible.example.com/api/health` answers 200 through
-   Cloudflare. It fails when the route, the DNS record, or the Access bypass
-   is missing.
-4. `plausible_reaches_its_postgres_database`: a new line in Plausible's log
-   that says it cannot reach Postgres or cannot write to it, as after a
-   database failover (see the note in step 7).
+1. `plausible_container_runs`: confirms `custom-plausible.service` is active.
+2. `plausible_is_ready`: confirms `http://10.20.7.1:8000/api/system/health/ready` returns 200 (Plausible only returns 200 when both Postgres and ClickHouse respond).
+3. `plausible_public_address_answers`: confirms `https://plausible.example.com/api/health` returns 200 through Cloudflare, catching a missing tunnel route, DNS record, or Access bypass.
+4. `plausible_reaches_its_postgres_database`: watches Plausible's journal for Postgres connection or write failures, such as after a database failover (see the note in step 7).
 
-All four send a `warn`: the site works without analytics. MMHotline gives a
-warning to the triage agent first, and sends it to a person if the agent
-has not handled it within 15 minutes. Change `alert_severity` to `sos` to be
-woken.
+All four fire at `warn` severity because your site keeps working if analytics goes down. MMHotline routes warnings to the triage agent first and escalates to a person if unhandled after 15 minutes; change `alert_severity` to `sos` if you want to be woken up.
 
 ## Apply steps
 
@@ -198,42 +106,21 @@ woken.
 > `secrets_from_vault`, six `app_secrets` lines, the core's
 > `cloudflared_config.yml`, and the app's restore-drill queries, outside the
 > extension block. The coding agent tells the person all of this, with the
-> server's monthly price, and waits for yes before it starts. It touches no
-> `sudoers`, no `ssh/`, and no file that the Stack's systems desk update
-> (`ssh desk01-update`) watches.
+> server's monthly price, and waits for yes before it starts. This recipe
+> touches no `sudoers`, no `ssh/`, and no file that the Stack's systems desk
+> update (`ssh desk01-update`) watches.
 
-**The coding agent adapts these values:** the host name
-(`plausible.example.com`, in a domain that is already at Cloudflare), the
-app's name (`shop`), and the analytics server's address, when the
-ClickHouse recipe used another block than `10.20.7.0/24`.
+**Values your coding agent adapts:** the hostname (`plausible.example.com`, in a domain already on Cloudflare), your app's name (`shop`), and the analytics server's WireGuard IP if the ClickHouse recipe used a subnet other than `10.20.7.0/24`.
 
 ### 1. Apply the ClickHouse recipe, with Plausible's values
 
-Apply [Add a ClickHouse analytics server](clickhouse-analytics-pool.md)
-first, with these changes, which fit it to Plausible:
+Apply [Add a ClickHouse analytics server](clickhouse-analytics-pool.md) first, adjusting three things for Plausible:
 
-- **The version Plausible tests with.** Plausible's own
-  [`compose.yml`](https://github.com/plausible/community-edition/blob/v3.2.2/compose.yml)
-  for v3.2.2 names ClickHouse 24.12. Set
-  `custom.clickhouse_analytics.version: "24.12.6.70"`, the newest 24.12
-  release, which is in ClickHouse's apt repository. ClickHouse no longer
-  ships fixes for 24.12, so move to the version a later Plausible
-  release names, when there is one.
-- **The database and the counted table.** Set
-  `custom.clickhouse_analytics.database: plausible_events_db` and
-  `custom.clickhouse_analytics.backups.restore_check_row_count_tables: "events_v2"`.
-  Rows leave `events_v2` only when someone deletes a site's data in
-  Plausible's settings, which does not happen during the nightly backup.
-- **No app login.** Only Plausible uses this ClickHouse, from the same
-  server. Skip the ClickHouse recipe's `app_servers` connection on port
-  `8123`, the `CLICKHOUSE_URL`, `CLICKHOUSE_DATABASE`, and `CLICKHOUSE_USER`
-  settings, the secret `CLICKHOUSE_PASSWORD` with its three `app_secrets`
-  lines, and its step 8.5. In its fleet stage, set `app_user_name: ""` and
-  leave out `app_user_networks` and `app_user_password`. Keep the two B2
-  key secrets: the backups need them.
+- **ClickHouse version:** Plausible v3.2.2's [`compose.yml`](https://github.com/plausible/community-edition/blob/v3.2.2/compose.yml) targets ClickHouse 24.12, so set `custom.clickhouse_analytics.version: "24.12.6.70"` (the newest 24.12 build in ClickHouse's apt repo). Because ClickHouse no longer ships fixes for 24.12, upgrade to whatever newer version a future Plausible release supports.
+- **Database and row-count table:** set `custom.clickhouse_analytics.database: plausible_events_db` and `custom.clickhouse_analytics.backups.restore_check_row_count_tables: "events_v2"`. Rows only leave `events_v2` if someone manually deletes a site's data in Plausible, so the row count won't drop during nightly backups.
+- **Skip the app login:** only Plausible talks to ClickHouse, locally on the same server. Omit the ClickHouse recipe's `app_servers` firewall rule on port `8123`, `CLICKHOUSE_URL`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and its three `app_secrets` lines, and step 8.5. In the ClickHouse fleet stage, set `app_user_name: ""` and omit `app_user_networks` and `app_user_password`. Keep the two B2 key secrets for backups.
 
-**Check:** the ClickHouse recipe's verification steps 1, 2, 4, 5, and 6
-pass. Its step 3 has no app login to test.
+**Check:** verification steps 1, 2, 4, 5, and 6 of the ClickHouse recipe pass (step 3 doesn't apply without an app login).
 
 ### 2. The connections, in `inventories/servers.yml`
 
@@ -815,26 +702,15 @@ route.
 
 ### 12. Register the owner, and add the site
 
-The person opens `https://plausible.example.com/register` at once, signs in
-through Cloudflare Access, and registers the owner's account with a long
-password from their password manager. Then they turn on two-factor sign-in
-in Plausible's account settings.
+Open `https://plausible.example.com/register` immediately, sign in through Cloudflare Access, register the owner account with a long password from your password manager, and turn on two-factor sign-in in Plausible's account settings.
 
-Then they add a website in Plausible and copy the snippet that Plausible
-shows into the app's page layout. The snippet loads a script from
-`https://plausible.example.com/js/`. When the app sends a
-`Content-Security-Policy` header, add `https://plausible.example.com` to its
-`script-src` and `connect-src`.
+Next, add your website in Plausible and paste its tracking snippet into your app's page layout (it loads a script from `https://plausible.example.com/js/`). If your app sends a `Content-Security-Policy` header, add `https://plausible.example.com` to both `script-src` and `connect-src`.
 
-Plausible sends no email in this recipe, so invitations and password resets
-by email do not work. The owner invites teammates and shares the link. To
-send email, add Plausible's `MAILER_` and `SMTP_` settings to
-`plausible.env`, with the password in the vault.
+This recipe doesn't configure outbound email, so email invitations and password resets won't send - the owner creates invite links and shares them directly. To enable email later, add Plausible's `MAILER_` and `SMTP_` variables to `plausible.env` and store the SMTP password in the vault.
 
 ## Verification check
 
-Run steps 1, 2, and 4 on `analytics001`, with
-`./server_management_scripts/run_mmx_on_util01 run-command --nodes analytics001 -- COMMAND`.
+Run steps 1, 2, and 4 on `analytics001` via `./server_management_scripts/run_mmx_on_util01 run-command --nodes analytics001 -- COMMAND`.
 
 1. **Only the WireGuard address listens:**
 
@@ -842,9 +718,7 @@ Run steps 1, 2, and 4 on `analytics001`, with
    ss -tlnp | grep ':8000'
    ```
 
-   Expected: exactly one line, with `10.20.7.1:8000`. A line with
-   `0.0.0.0:8000`, `*:8000`, or `[::]:8000` means the recipe is wrong: stop
-   and fix it.
+   Expected: one line showing `10.20.7.1:8000`. If you see `0.0.0.0:8000`, `*:8000`, or `[::]:8000`, stop and fix the binding before continuing.
 
 2. **Plausible reaches both databases:**
 
@@ -852,11 +726,9 @@ Run steps 1, 2, and 4 on `analytics001`, with
    curl -fsS http://10.20.7.1:8000/api/system/health/ready
    ```
 
-   Expected: exit code 0 and an answer with `"postgres":"ok"` and
-   `"clickhouse":"ok"`.
+   Expected: exit code 0 and a response containing `"postgres":"ok"` and `"clickhouse":"ok"`.
 
-3. **The public address works, and the dashboard is protected.** From any
-   computer:
+3. **The public address works, and the dashboard is protected.** From any machine:
 
    ```sh
    curl -fsS https://plausible.example.com/api/health
@@ -864,10 +736,7 @@ Run steps 1, 2, and 4 on `analytics001`, with
    curl -sS -o /dev/null -w '%{http_code}\n' https://plausible.example.com/login
    ```
 
-   Expected: the same answer as step 2, `200` for the script, and a
-   redirect (`302`) to Cloudflare Access for `/login`. A `404` from
-   Cloudflare means the route is missing or does not match. A DNS error
-   means the DNS record is not done.
+   Expected: the same health payload as step 2, `200` for the script, and a `302` redirect to Cloudflare Access for `/login`. A `404` from Cloudflare means the tunnel route is missing or mismatched; a DNS error means the DNS record isn't active yet.
 
 4. **MMWatchdog is happy:**
 
@@ -875,46 +744,29 @@ Run steps 1, 2, and 4 on `analytics001`, with
    sudo mmwatchdog check-now custom_plausible --count-as-scheduled-run --json
    ```
 
-   Expected: exit code 0, with the four checks `plausible_container_runs`,
-   `plausible_is_ready`, `plausible_public_address_answers`, and
-   `plausible_reaches_its_postgres_database` healthy.
+   Expected: exit code 0, with all four checks (`plausible_container_runs`, `plausible_is_ready`, `plausible_public_address_answers`, and `plausible_reaches_its_postgres_database`) healthy.
 
-5. **Page views arrive in ClickHouse.** Open a page of your site in a
-   browser, wait a minute, then on `analytics001`:
+5. **Page views arrive in ClickHouse.** Load a page on your site in a browser, wait a minute, then run on `analytics001`:
 
    ```sh
    clickhouse-client --host 127.0.0.1 --query "SELECT count() FROM plausible_events_db.events_v2"
    ```
 
-   Expected: a number above 0. Plausible writes page views in batches, so
-   the first one can take a few seconds to appear.
+   Expected: a count above 0. Plausible batches writes, so the first view can take a few seconds to appear.
 
-6. **The ClickHouse backup and restore check pass** with the page views in
-   them. Run the ClickHouse recipe's verification step 5. Expected:
-   `events_v2: N rows restored, N counted before the backup`, with the same
-   number above 0 twice, and `custom_clickhouse_analytics_backups` healthy.
+6. **The ClickHouse backup and restore check pass** with live page views included. Run verification step 5 from the ClickHouse recipe; expect `events_v2: N rows restored, N counted before the backup` with matching nonzero counts and `custom_clickhouse_analytics_backups` healthy.
 
-7. **Only the owner is registered.** Opening `/register` again shows that
-   registration needs an invitation.
+7. **Only the owner is registered.** Opening `/register` again confirms that registration requires an invitation.
 
-The next weekly Postgres restore drill proves Plausible's Postgres data: its
-result lists `the_plausible_analytics_database_came_back` as passed.
+The next weekly Postgres restore drill verifies Plausible's Postgres data and reports `the_plausible_analytics_database_came_back` as passed.
 
 ## Clean removal
 
-Remove everything, in this order, so no alert fires while it goes.
+Follow these steps in order so no spurious alerts fire while tearing things down:
 
-1. **Keep the old numbers, if the team wants them.** Plausible can export a
-   site's data as CSV files in the site's settings. The ClickHouse recipe's
-   removal step 1 keeps the raw events.
-2. **Remove the public side.** Delete the tracking snippet from the app and
-   deploy. Delete the proxied CNAME record and both Cloudflare Access
-   applications. Remove the route (the `hostname:` line, the `service:`
-   line, and their comment) from `cloudflared_config.yml`.
-3. **Swap the stages for removal stages.** In the `# --- Custom extensions ---`
-   block, replace the two Plausible stages with these, in this order. The
-   container goes first, so no session holds the database open when it is
-   dropped.
+1. **Export old stats if you want to keep them.** Plausible exports site stats as CSV files from site settings, and step 1 of the ClickHouse recipe's removal keeps the raw events.
+2. **Remove the public integration.** Delete the tracking snippet from your app and deploy, remove the proxied CNAME record and both Cloudflare Access apps, and delete the Plausible route (`hostname:`, `service:`, and comment) from `cloudflared_config.yml`.
+3. **Swap the stages for removal stages.** Inside `# --- Custom extensions ---`, replace the two Plausible stages with the two below, in order (removing the container first ensures no active session blocks dropping the database):
 
    ```yaml
      - id: remove_the_custom_plausible_container
@@ -977,31 +829,11 @@ Remove everything, in this order, so no alert fires while it goes.
                POSTGRESQL_MAJOR_VERSION: "{{ .vars.postgresql_major_version }}"
    ```
 
-   Write the image you had in `custom.plausible.image`. The stages leave the
-   `podman` package in place.
-4. **Remove the checks, the restore query, the connections, and the
-   settings.** Remove `custom_plausible.yml` from the analytics servers'
-   `mmwatchdog_check_files`, and delete `mmwatchdog_checks/custom_plausible.yml`.
-   Remove `the_plausible_analytics_database_came_back` from the app's
-   `restore_drill_check_queries`. Remove the three
-   `connections_between_server_pools` lines of step 2. Delete the
-   `plausible:` key under `custom:`. Remove `PLAUSIBLE_DATABASE_PASSWORD`
-   and `PLAUSIBLE_SECRET_KEY_BASE` from the app's `secrets_from_vault`, and
-   the six `app_secrets` lines of step 4.
-5. **Run it.** Commit, publish, and run `every_server`. Check that
-   `systemctl status custom-plausible.service` on `analytics001` says the
-   unit could not be found, that `ss -tlnp | grep ':8000'` prints nothing,
-   and that
-   `runuser -u postgres -- psql --no-psqlrc --tuples-only --command "select count(*) from pg_database where datname = 'plausible'"`
-   on the primary database server prints `0`.
-6. **Delete the rest in a second commit.** Remove both removal stages, the
-   folders `roles/custom_plausible/` and `roles/custom_plausible_database/`,
-   `custom_recipes/plausible-analytics.md`, the `plausible-analytics` entry
-   of `custom_extensions:`, and the notes under `## Custom extensions` in
-   `AGENTS.md`. The two vault keys stay in the vault, unused, which does no
-   harm. Run `mmx validate`, commit, and publish.
-7. **Remove ClickHouse, unless another use keeps it.** Follow the
-   ClickHouse recipe's "Clean removal". It removes `analytics001`, its
-   checks, and its settings, and tells the person how to delete the B2 key
-   and, once the last locked backup has expired, the bucket. The system is
-   then the same as before.
+   Use the exact image string you had in `custom.plausible.image`. These stages leave the `podman` package installed.
+4. **Remove checks, restore query, firewall rules, and settings.** Remove `custom_plausible.yml` from the analytics servers' `mmwatchdog_check_files` and delete `mmwatchdog_checks/custom_plausible.yml`. Remove `the_plausible_analytics_database_came_back` from the app's `restore_drill_check_queries`, the three `connections_between_server_pools` entries from step 2, the `plausible:` key under `custom:`, `PLAUSIBLE_DATABASE_PASSWORD` and `PLAUSIBLE_SECRET_KEY_BASE` from `secrets_from_vault`, and the six `app_secrets` lines from step 4.
+5. **Apply and verify.** Commit, push, and run `every_server`. Confirm that `systemctl status custom-plausible.service` on `analytics001` reports the unit isn't found, `ss -tlnp | grep ':8000'` prints nothing, and `runuser -u postgres -- psql --no-psqlrc --tuples-only --command "select count(*) from pg_database where datname = 'plausible'"` on the primary database server returns `0`.
+6. **Delete the remaining files in a second commit.** Remove both removal stages, `roles/custom_plausible/`, `roles/custom_plausible_database/`, `custom_recipes/plausible-analytics.md`, the `plausible-analytics` entry under `custom_extensions:`, and the notes under `## Custom extensions` in `AGENTS.md`. The two unused vault keys can stay in the vault safely. Run `mmx validate`, commit, and push.
+7. **Remove ClickHouse unless something else uses it.** Follow the ClickHouse recipe's "Clean removal" to tear down `analytics001`, its checks, and its settings, and to delete the B2 key and (once locked retention expires) the bucket. Your system is then back to its original state.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

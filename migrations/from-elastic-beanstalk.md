@@ -9,85 +9,43 @@ author: monkeymaxxing
 
 # Move from AWS Elastic Beanstalk to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
+This guide moves an AWS Elastic Beanstalk app - along with the AWS services that usually surround it - to the Monkeymaxxing Stack or Monkeymaxxing Solo. Elastic Beanstalk sits on top of EC2 instances, an Auto Scaling group, and a load balancer, running your code on an AWS-managed platform such as Node.js, Python, Ruby, PHP, Java, Go, .NET, or Docker. Most of the migration work lands in three places: turning the managed platform build into a container image, moving the RDS database, and replacing the worker environment's SQS daemon.
 
-This guide moves an app that runs on AWS Elastic Beanstalk, with the AWS
-services that usually come with it, to the Monkeymaxxing Stack or to
-Monkeymaxxing Solo. Elastic Beanstalk is a layer over EC2 servers, an
-Auto Scaling group, and a load balancer. It runs your code on a platform
-that AWS picks, such as Node.js, Python, Ruby, PHP, Java, Go, .NET, or
-Docker. Most of the work is in three places: turning the platform's build
-into a container image, moving the RDS database, and replacing the worker
-environment's SQS daemon.
-
-This guide has **no example app and no recorded test run**, unlike the
-[Amazon ECS](from-ecs.md) or [Fly.io](from-fly.md) guides. It is written
-from AWS's documentation, the
-[shared container procedure](from-any-container-platform.md), the ECS
-guide's tested RDS route, and the Stack's
-[Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md)
-procedure, which names RDS. Rehearse every step on copies before the real
-move.
+Unlike the [Amazon ECS](from-ecs.md) or [Fly.io](from-fly.md) guides, this guide has **no example app and no recorded test run**. It draws from AWS's documentation, the [shared container procedure](from-any-container-platform.md), the ECS guide's tested RDS route, and the Stack's [Move a database into the Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_procedures/move_a_database_into_the_stack.md) procedure (which explicitly covers RDS). Rehearse every step on copies before the real move.
 
 ## What moves directly and what needs adapting
 
 | On Elastic Beanstalk | On the Stack or Solo | Work |
 | --- | --- | --- |
-| The Docker platform, with a `Dockerfile` | The same `Dockerfile` (or `Containerfile`), built by GitHub Actions and pulled from GitHub's container registry | Little. A `docker-compose.yml` on the Docker platform follows the [Docker Compose guide](from-docker-compose.md). |
+| The Docker platform, with a `Dockerfile` | The same `Dockerfile` (or `Containerfile`), built by GitHub Actions and pulled from GitHub's container registry | Very little; if you use `docker-compose.yml` on the Docker platform, follow the [Docker Compose guide](from-docker-compose.md). |
 | A language platform (Node.js, Python, Ruby, PHP, Java, Go, .NET) with a `Procfile` | A `Containerfile` that builds the same app | Write the `Containerfile` ([Adapt the app](#adapt-the-app-before-the-move)) |
 | `Procfile` lines: `web:` and other processes | The app's web command, `jobs_command`, and `migration_command` in `mmx_project_settings.yml` (Stack) or the Solo settings | Map each line |
 | `.ebextensions/*.config`: `packages`, `commands`, `files`, `container_commands` | Build steps in the `Containerfile`; settings in the app's `env:`; migrations in `migration_command` | Read each file and move each part. A `container_commands` migration with `leader_only: true` becomes `migration_command`. |
 | `.platform/hooks/` and `.platform/nginx/` | The `Containerfile`, and Caddy, which the Stack and Solo set up | Move build hooks into the image. Drop nginx changes, except a raised `client_max_body_size` (see [Things that do not carry over](#things-that-do-not-carry-over)). |
-| Environment properties | The app's `env:` (plain settings) and `secrets_from_vault` (secrets) | Sort each property: setting or secret |
-| Secrets Manager or Parameter Store values | The encrypted vault in the systems repository | The person types each kept value at a hidden prompt. Make new values where you can. |
-| RDS for PostgreSQL | PostgreSQL 17 on your own servers, with locked backups | Stack: logical replication through a temporary relay VM. Solo: `pg_dump` and `pg_restore` in a short downtime. |
+| Environment properties | The app's `env:` (plain settings) and `secrets_from_vault` (secrets) | Sort each property as a plain setting or a secret |
+| Secrets Manager or Parameter Store values | The encrypted vault in the systems repository | Enter each kept value at a hidden prompt, and regenerate values wherever you can. |
+| RDS for PostgreSQL | PostgreSQL 17 on your own servers, with locked backups | Stack: logical replication through a temporary relay VM. Solo: `pg_dump` and `pg_restore` during a short maintenance window. |
 | S3 buckets | Cloudflare R2, which speaks the S3 API | Change the endpoint and keys, and copy the files with `rclone` |
 | The worker environment: SQS, the SQS daemon (`sqsd`) that posts each message to the app, and `cron.yaml` | A job queue in Postgres, run by the app's jobs command, and the app's scheduler or the [scheduled tasks recipe](../services/scheduled-tasks.md) | Handlers that `sqsd` called over HTTP become job functions |
 | The Application Load Balancer and its ACM certificate | Cloudflare Tunnel and Cloudflare's certificate | None in the app |
-| Route 53 | Cloudflare DNS | Move the nameservers before the cutover |
+| Route 53 | Cloudflare DNS | Move the nameservers before cutover |
 | Auto Scaling by CPU or requests | Always-on app servers, sized for the busiest hour | Size from CloudWatch's busiest hour |
 | ElastiCache for Redis | The [Redis cache recipe](../services/redis-cache-pool.md) (Stack) or the [Redis sidecar recipe](../services/solo-redis-sidecar.md) (Solo) | Only if the app really needs Redis |
 | CloudWatch Logs and alarms, enhanced health | The server's journal, MMWatchdog, and MMHotline | Keep an outside error tracker if the team reads it |
-| The instance profile (`aws-elasticbeanstalk-ec2-role`) | No server login to AWS | Every AWS API the app calls needs a replacement or a stated key (see below) |
+| The instance profile (`aws-elasticbeanstalk-ec2-role`) | No server login to AWS | Every AWS API the app calls needs a replacement or an explicit key (see below) |
 
 ### Things that do not carry over
 
-- **Requests longer than 100 seconds.** The load balancer's idle timeout is
-  60 seconds by default and can be raised. Cloudflare, which carries every
-  request to the Stack and Solo, ends a request after 100 seconds on its
-  Free and Pro plans and shows error 524. Turn each long request into a
-  job, and let the page poll for the result.
-- **Uploads larger than 100 MB in one request.** Cloudflare's Free and Pro
-  plans refuse them, whatever `client_max_body_size` says. Send large files
-  straight from the browser to R2 with a presigned URL.
-- **AWS's automatic login for AWS APIs.** On Elastic Beanstalk, AWS SDKs
-  log in as the instance profile through the instance metadata service.
-  That service does not exist off AWS, so every AWS SDK call fails. List
-  each AWS SDK call in the code: S3 becomes R2 (the same S3 SDK, with R2's
-  endpoint and keys), SQS becomes a Postgres queue, and SES (email) can
-  stay as a stated AWS dependency with an access key in the vault, or move
-  to another email service. A kept AWS service is not a complete exit.
-- **Files written to the instance's disk.** Elastic Beanstalk replaces
-  instances on every scaling event and platform update, so a well-behaved
-  app already keeps nothing there. The Stack's and Solo's containers have
-  read-only file systems, so an app that writes to its own folder fails at
-  once, with "read-only file system". Move those files to R2.
-- **Code that reads Elastic Beanstalk's own files,** such as
-  `/opt/elasticbeanstalk/deployment/env` or the `get-config` command in
-  hooks. Read settings from the environment instead.
-- **Rolling, immutable, and blue/green deployments, and swapping CNAMEs.**
-  The Stack's `deploy` starts the new release beside the old one and
-  switches when its health check passes. Solo's deploy does the same on
-  one server.
+- **Requests longer than 100 seconds.** The load balancer's idle timeout defaults to 60 seconds and can be raised, whereas Cloudflare (which proxies every request to the Stack and Solo) terminates requests after 100 seconds on Free and Pro plans with error 524. Turn long requests into background jobs and let the page poll for the result.
+- **Uploads larger than 100 MB in one request.** Cloudflare's Free and Pro plans reject them regardless of `client_max_body_size`. Upload large files straight from the browser to R2 using a presigned URL.
+- **AWS's automatic login for AWS APIs.** On Elastic Beanstalk, AWS SDKs authenticate as the instance profile through the instance metadata service. That service doesn't exist off AWS, so every AWS SDK call will fail until updated. List every AWS SDK call in the code: S3 becomes R2 (same S3 SDK, pointing at R2's endpoint and keys), SQS becomes a Postgres queue, and SES (email) can either stay as an explicit AWS dependency with an access key in the vault or move to another email provider. Keep in mind that keeping an AWS service means it isn't a complete AWS exit.
+- **Files written to the instance's disk.** Elastic Beanstalk replaces instances on scaling events and platform updates, so a well-behaved app already avoids storing state locally. Stack and Solo containers use read-only root filesystems, so any app that writes to its own directory fails immediately with a read-only filesystem error. Move those files to R2.
+- **Code that reads Elastic Beanstalk's own files,** such as `/opt/elasticbeanstalk/deployment/env` or the `get-config` command in hooks. Read settings from standard environment variables instead.
+- **Rolling, immutable, and blue/green deployments, and swapping CNAMEs.** Both Stack and Solo deploys start the new release alongside the old one and switch traffic only once its health check passes.
 
 ## What it costs, before and after
 
-Elastic Beanstalk itself costs nothing. You pay for the AWS resources it
-creates. The prices below are AWS's US East (N. Virginia) list prices; the
-NAT Gateway's was checked in November 2026. Check every number in the
-[AWS Pricing Calculator](https://calculator.aws/) for your own region and
-sizes, and read your own bill: it is the best record of what you run.
+Elastic Beanstalk itself is free; you pay for the AWS resources it creates. The figures below are AWS US East (N. Virginia) list prices (with NAT Gateway pricing checked in November 2026). Check your own region and sizes in the [AWS Pricing Calculator](https://calculator.aws/), and read your current AWS bill - it's the most accurate inventory of what you're paying for.
 
 A typical small production app on Elastic Beanstalk:
 
@@ -108,23 +66,11 @@ failover, like RDS's Multi-AZ standby, adds €5.99. Backups at Backblaze B2
 and files in R2 cost cents for a small app. On Solo, the app and its
 database share one server, **from about $6 a month**, with no standby.
 
-Be honest about the other side:
+Trade-offs to weigh honestly:
 
-- **A very small app on the free tier is cheap on AWS** for its first year.
-  The NAT Gateway, the load balancer, and Multi-AZ RDS are where a bill
-  grows, and many teams pay for all three without needing them.
-- **Sudden spikes are slower to scale.** Elastic Beanstalk's Auto Scaling
-  group reacts directly to CloudWatch alarms. On the Stack, when your team
-  enables server work for the triage agent, the triage agent can add and
-  remove app servers within limits you set (after a 15-minute high-load
-  warning window that anyone can stop); without server work, your coding
-  agent adds servers when you approve. On Solo, one server handles the
-  load. Size for your busiest hour, with 30% to spare.
-- **You run the database.** The Stack and Solo set up the backups, the
-  restore drills, and the alerts, but the servers are in your account. On
-  the Stack with two database servers, automatic weekly maintenance
-  handles routine database updates with a brief switchover; a lone
-  database server waits for a person (with a 30-day reminder).
+- **A very small app on the AWS free tier is cheap** during its first year. The NAT Gateway, load balancer, and Multi-AZ RDS are what usually push AWS bills up, and many teams pay for all three without needing them.
+- **Sudden spikes scale more slowly.** Elastic Beanstalk's Auto Scaling group reacts directly to CloudWatch alarms. On the Stack, if your team enables server work for the triage agent, the triage agent can add and remove app servers within your limits (after a 15-minute high-load warning window anyone can cancel); otherwise, your coding agent adds servers when you approve. On Solo, one server handles everything, so size for your busiest hour with 30% headroom.
+- **You own the database servers.** The Stack and Solo automate backups, restore drills, and alerts, but the servers run in your account. On the Stack with two database servers, automatic weekly maintenance handles routine updates with a brief switchover; a single database server waits for a person to approve reboots (with a 30-day reminder).
 
 ## Collect the source facts
 
@@ -153,11 +99,11 @@ aws ec2 describe-nat-gateways --region "$REGION" > nat-gateways.json
 aws ec2 describe-addresses --region "$REGION" > elastic-ips.json
 ```
 
-Repeat the two `WORKER_ENV` lines for each further environment. These
-commands save names and settings, never secret values. Do not run
-`eb printenv` or save the full `describe-configuration-settings` output:
-both print every environment property's value, which would put secrets in
-the coding agent's log.
+Repeat the two `WORKER_ENV` commands for any additional environments. These
+commands capture names and configuration metadata, never secret values. Do not
+run `eb printenv` or save the full `describe-configuration-settings` output,
+because both print every environment property's value and would expose secrets
+in your coding agent's log.
 
 From the saved files and the app's repository, record:
 
@@ -355,11 +301,10 @@ records a tested run of this route with RDS. Supply these facts:
 
 - **Logical replication:** set `rds.logical_replication` to `1` in the
   instance's DB parameter group, then reboot the instance in an agreed
-  maintenance window. An instance on the **default** parameter group cannot
-  change it: create a custom parameter group for the same PostgreSQL
-  family, copy any changed values, attach it, and reboot. Elastic
-  Beanstalk does not manage the parameter group, so this change does not
-  trigger an environment update.
+  maintenance window. You can't edit the **default** parameter group directly:
+  create a custom parameter group for the same PostgreSQL family, copy any
+  changed values, attach it, and reboot. Elastic Beanstalk doesn't manage the
+  parameter group, so this change won't trigger an environment update.
 - **The replication login:** create `database_moving_in_replication` with
   `LOGIN`, and grant it `rds_replication`, as the Stack procedure says.
 - **The source administrator login:** the procedure's helper logs in as
@@ -369,24 +314,24 @@ records a tested run of this route with RDS. Supply these facts:
   lists, from the master user.
 - **The relay VM:** a temporary Debian 13 EC2 instance in the same VPC as
   the RDS instance. Allow TCP 5432 from the relay's security group to the
-  RDS instance's security group only. RDS stays private.
+  RDS instance's security group only, keeping RDS private.
 - **TLS from the relay to RDS:** save AWS's
   [certificate bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
   as the relay's provider CA bundle, and use the RDS endpoint's host name,
-  never its address.
+  never its IP address.
 
-The app moves first, to the Stack, while it still uses RDS through the
-relay. Every query then crosses from your servers to AWS, so put the new
-servers in a nearby region and measure the page times, as the
-[shared procedure](from-any-container-platform.md#prepare-the-destination-beside-the-source)
-says. The relay's outbound traffic to the Stack is billed as AWS data
-transfer for the weeks it runs.
+The app moves to the Stack first while still talking to RDS through the
+relay. Because every query crosses from your servers to AWS during that phase,
+put the new servers in a nearby region and measure real page times as described
+in the [shared procedure](from-any-container-platform.md#prepare-the-destination-beside-the-source).
+The relay's outbound traffic to the Stack is billed as AWS data transfer for as
+long as it runs.
 
 ### On Solo: dump and restore during a short downtime
 
-Solo has one plain Postgres, so the move is a dump and a restore, with the
-app in maintenance mode for the whole time. The rehearsal measured how
-long that is.
+Solo runs a single PostgreSQL server, so you move the database with `pg_dump`
+and `pg_restore` while the app stays in maintenance mode (for the duration you
+measured during rehearsal).
 
 1. On RDS, create a temporary login for the dump, such as
    `migration_reader`, from the master user. Give it read access to every
@@ -462,12 +407,12 @@ rclone check "s3:$SOURCE_BUCKET" "r2:$DESTINATION_BUCKET" --one-way
 ```
 
 Copy once while Elastic Beanstalk still serves traffic, then again after
-the freeze: the second pass copies only new and changed files. `rclone
-check` must report `0 differences found`. An S3 object uploaded in parts
-has an ETag that is not an MD5 hash, so `rclone check` compares those
-objects by size only; add `--download` to compare their bytes. Files
-deleted on S3 after the first pass stay in R2: compare the final lists,
-and delete them in R2 only when the database no longer references them.
+the freeze so the second pass transfers only new and changed files. `rclone
+check` must report `0 differences found`. Multipart S3 uploads have an ETag
+that isn't an MD5 hash, so `rclone check` compares them by size only; add
+`--download` if you want a full byte comparison. Files deleted on S3 after
+the first pass remain in R2 - compare the final object lists and delete them
+in R2 only once the database no longer references them.
 
 Delete the temporary R2 token and the instance's role after the final pass.
 AWS bills data sent from S3 to the internet per GB after a small monthly
@@ -530,8 +475,8 @@ rollback, such as two weeks, before you delete them.
 
 ## Clean up AWS
 
-After the agreed recovery period, delete only what the inventory lists,
-and list each kind again to prove it is gone:
+After the agreed recovery period, delete only the resources in your inventory,
+then re-list each service to confirm they're gone:
 
 1. **Take your own final copy of the database first.** If the RDS
    instance was created inside an Elastic Beanstalk environment,
@@ -563,5 +508,8 @@ and list each kind again to prove it is gone:
    profiles that only this app used, such as `aws-elasticbeanstalk-ec2-role`.
 8. Delete the Route 53 hosted zone if the domain moved to Cloudflare. A
    hosted zone bills every month.
-9. Check the next month's bill in **Billing and Cost Management**: it
-   shows $0 for these services, or only the AWS services you chose to keep.
+9. Check next month's bill in **Billing and Cost Management** to confirm these
+   services show $0 (leaving only any AWS services you chose to keep).
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.

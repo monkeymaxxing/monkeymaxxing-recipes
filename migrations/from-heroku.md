@@ -13,43 +13,30 @@ vetted_method: review-only
 
 # Move from Heroku to your own system
 
-> [!IMPORTANT]
-> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
-
 ## Variances and guidance needs
 
-This guide exports a Heroku customer portal and proves the exported copy works on independent PostgreSQL and S3-compatible storage.
-Phase 1 is export and standalone rehearsal. A production cutover and the live Stack checks come afterward.
-Heroku's `Procfile` lists commands for web, worker, and clock processes. A clock waits for a selected time and starts scheduled work.
+This guide walks through exporting a Heroku customer portal and verifying that the exported copy runs cleanly on independent PostgreSQL and S3-compatible storage. Phase 1 covers export and standalone rehearsal; production cutover and live Stack checks follow afterward. Heroku's `Procfile` declares separate commands for `web`, `worker`, and `clock` processes, where the `clock` process waits for a scheduled UTC time and triggers recurring work.
 
 | Heroku source behavior | Migration guidance |
 | --- | --- |
 | Heroku Postgres 18.4 | Rehearse the actual logical restore on PostgreSQL 17. The tested fixture restored without rewriting SQL. |
-| Provider-owned `_heroku` schema and `pg_stat_statements` | Retain a native dump if needed, but exclude provider diagnostics from the portable application dump. Inventory application dependencies first. |
-| No native object storage | Export the separate S3-compatible store. A database dump holds object references, not uploaded bytes. |
-| Application-owned bcrypt accounts | Keep password hashes and UUIDs unchanged. Returning users can use their existing passwords. |
-| Host-bound cookies | Users sign in at the destination hostname. Database-held sessions remain shared across destination app servers. |
-| Scheduler add-on | Jobs are configured only in the dashboard and have no export API. Record commands and UTC schedule settings separately. |
-| A `clock` Procfile process | The command and timer are versioned in code. Export the daily UTC setting and dyno formation too. |
-| Separate worker and clock dynos | The Stack's one jobs command supervises both processes. `JOBS_PAUSED=true` keeps both kinds of destination work idle. |
-| Heroku Postgres TLS | Use TLS for source export. Use the Stack's private multi-host URL and its Node helper at the destination. |
-| Prorated Basic dynos and Essential Postgres | Stop execution during export and delete source services after verified completion to end billing. |
+| Provider-owned `_heroku` schema and `pg_stat_statements` | Keep a raw native dump if needed, but exclude provider diagnostics from the portable app dump. Inventory any app dependencies first. |
+| No native object storage | Export the separate S3-compatible store. A database dump holds object keys, not uploaded file bytes. |
+| App-owned bcrypt accounts | Keep password hashes and UUIDs unchanged so returning users can sign in with their existing passwords. |
+| Host-bound cookies | Users sign in again at the destination hostname, and database-backed sessions stay shared across destination app servers. |
+| Scheduler add-on | Jobs live only in Heroku's dashboard with no export API, so record commands and UTC schedules separately. |
+| A `clock` Procfile process | The command and timer are versioned in code; export the daily UTC setting and dyno formation too. |
+| Separate worker and clock dynos | The Stack's single jobs command supervises both processes, and `JOBS_PAUSED=true` keeps both idle until cutover. |
+| Heroku Postgres TLS | Use TLS when exporting from Heroku, then use the Stack's private multi-host URL and Node helper at the destination. |
+| Prorated Basic dynos and Essential Postgres | Stop dynos during export, and delete source services once migration checks pass to end billing. |
 
-The example is a handwritten Express app with seven application tables.
-The exporter is specific to that schema. Inventory additional tables, functions, extensions, large objects, and external integrations before adapting another app.
-Heroku's [clock process guide](https://devcenter.heroku.com/articles/scheduled-jobs-custom-clock-processes) describes the code-defined scheduling pattern.
-A clock is useful when the Scheduler dashboard cannot be used or the team needs its schedule behavior in source control.
-The simple archive task uses a bounded SQL transaction with one unique UTC-date occurrence.
+The example is a handwritten Express app with seven tables, and the exporter targets that schema - inventory any extra tables, functions, extensions, large objects, and external integrations before adapting another app. Heroku's [clock process guide](https://devcenter.heroku.com/articles/scheduled-jobs-custom-clock-processes) explains this code-defined scheduling pattern, which is useful when you want schedule behavior in source control instead of the Scheduler dashboard. The archive task runs in a bounded SQL transaction keyed to a single unique UTC date.
 
 ## Collect the source facts
 
-Record the source repository revision, dependency lockfile, runtime and PostgreSQL versions, services, and config-variable names.
-Record user UUIDs, ownership, document keys/hashes, pending jobs, completed output, migrations, and scheduling state.
-Do not print passwords, session tokens, database URLs, storage keys, or full password hashes.
-Keep exports and credential files outside the code repository with `umask 077`.
+Record the source repo commit, lockfile, runtime and PostgreSQL versions, attached services, and config-var names, along with user UUIDs, ownership, document keys and hashes, pending jobs, completed output, migrations, and scheduling state. Never print passwords, session tokens, database URLs, storage keys, or full password hashes, and keep all exports and credential files outside the code repo under `umask 077`.
 
-Export the source code through the customer's private Git host or a local source checkout.
-For example, an authenticated customer can archive the selected private GitHub revision:
+Export the source code from your private Git host or local checkout. For example, to archive a specific private GitHub revision:
 
 ```sh
 umask 077
@@ -58,27 +45,20 @@ gh api repos/GITHUB_OWNER/REPOSITORY/tarball/SOURCE_COMMIT \
   > "$HOME/heroku-private/source-code.tar.gz"
 ```
 
-Replace the repository and commit placeholders with the recorded source revision.
-Code export must retain `Procfile`, `package-lock.json`, ordered migrations, and the clock implementation.
-Code export does not include database rows or uploaded documents.
+Substitute your recorded repository and commit SHA. Make sure the archive keeps `Procfile`, `package-lock.json`, ordered migrations, and the clock code; remember that a code export never contains database rows or uploaded files.
 
 ## Stop source execution
 
-Use an approved maintenance window before the final export of a live application.
-Stop web writes, workers, and scheduled execution together. For this three-process source:
+Before taking the final export of a live app, open an approved maintenance window and stop web writes, workers, and scheduled execution together. For this three-process source:
 
 ```sh
 heroku ps:scale web=0 worker=0 clock=0 --app YOUR_SOURCE_APP
 heroku ps --json --app YOUR_SOURCE_APP > "$HOME/heroku-private/source-dynos.json"
 ```
 
-Replace `YOUR_SOURCE_APP` with the source app's name.
-Verify there are no running source processes before marking the execution state stopped.
-Disable any separate Scheduler jobs or external webhook writers too.
-A read-only rehearsal can instead use an already-frozen source; do not change a production service merely to run a test.
+Replace `YOUR_SOURCE_APP` with your Heroku app name, confirm no source dynos are still running before marking execution stopped, and disable any Scheduler add-on jobs or external webhook writers too. For a read-only rehearsal, use an already-frozen copy instead of altering a live production app just to test.
 
-Keep source work stopped until cutover or an explicit rollback decision.
-Exactly one location may execute pending reports and daily archive work.
+Leave source execution stopped until cutover or an explicit rollback - only one environment may run pending reports and daily archive tasks at a time.
 
 ## Prepare the export inputs
 
@@ -90,16 +70,11 @@ npm ci --prefix app --ignore-scripts --no-audit --no-fund
 umask 077
 ```
 
-Use Node.js 24 and PostgreSQL 18 client tools for the source-18 export.
-`pg_dump` must be new enough for the source server. Newer-to-older loading is not guaranteed by PostgreSQL.
-The [pg_dump documentation](https://www.postgresql.org/docs/18/app-pgdump.html) describes the version boundary and selective exports.
-The tested fixture's schema and data restored on PostgreSQL 17.11 without SQL changes.
-A different app needs its own real restore proof.
+Use Node.js 24 and PostgreSQL 18 client tools when exporting from Postgres 18, because `pg_dump` must be at least as new as the source server. PostgreSQL doesn't guarantee loading a newer dump into an older version (see the [pg_dump documentation](https://www.postgresql.org/docs/18/app-pgdump.html)). The tested fixture's schema and data restored cleanly onto PostgreSQL 17.11 without SQL edits, though any other app needs its own restore test.
 
-Create three mode-600 JSON inputs in the private directory.
-Read authorized source values into the files without copying values into chat or command arguments.
+Create three mode-600 JSON files in your private directory, loading authorized source credentials directly into them rather than pasting secrets into chat or command arguments.
 
-`source-database.json` contains these required fields:
+`source-database.json` needs these fields:
 
 ```json
 {
@@ -112,11 +87,9 @@ Read authorized source values into the files without copying values into chat or
 }
 ```
 
-The source's managed connection follows [Heroku's pg TLS example](https://devcenter.heroku.com/articles/connecting-heroku-postgres).
-`false` encrypts the connection but does not authenticate the server certificate. Use a trusted CA when available.
-This source exception must not become a blanket destination TLS policy.
+That matches [Heroku's pg TLS example](https://devcenter.heroku.com/articles/connecting-heroku-postgres). Setting `rejectUnauthorized` to `false` encrypts the connection without verifying the server certificate, so use a trusted CA when available and never carry this source workaround over as a blanket destination TLS policy.
 
-`source-storage.json` contains the separate bucket configuration:
+`source-storage.json` configures the separate object bucket:
 
 ```json
 {
@@ -129,11 +102,9 @@ This source exception must not become a blanket destination TLS policy.
 }
 ```
 
-Use the source provider's endpoint, region, addressing mode, and bucket-scoped key.
-The tested source used a dedicated private Backblaze B2 bucket with path-style requests.
-Do not reuse a public status-page bucket or another application's storage key.
+Fill in the source provider's endpoint, region, addressing mode, and a bucket-scoped key (the tested source used a dedicated private Backblaze B2 bucket with path-style requests). Don't reuse a public status-page bucket or another app's storage key.
 
-`source-metadata.json` records the known source revision, schedule, and stopped execution state:
+`source-metadata.json` records the source revision, schedule, and stopped execution state:
 
 ```json
 {
@@ -166,11 +137,7 @@ Do not reuse a public status-page bucket or another application's storage key.
 }
 ```
 
-Use the actual full archive path, selected commit, stopped formation, variable names, and source schedule.
-Fill `source_facts` with the collected non-secret IDs, ownership, hashes, states, and versions.
-For a fixture with a protected pre-export row snapshot, add `baseline_snapshot_file` with that snapshot's full path.
-The exporter then refuses a source whose rows differ from the recorded baseline.
-The metadata records facts already verified at the platform; setting a boolean alone does not stop execution.
+Fill in the real archive path, commit SHA, stopped dyno formation, config-var names, and schedule, and populate `source_facts` with the non-secret IDs, ownership counts, hashes, states, and versions you collected. If you have a protected pre-export row snapshot for a fixture, add its full path in `baseline_snapshot_file` so the exporter aborts if the source rows drifted. Remember that this file only records state already verified on Heroku - setting `source_execution_stopped` to `true` doesn't stop dynos by itself.
 
 ## Export code, SQL, rows, and objects
 
@@ -184,38 +151,28 @@ export PG_RESTORE=/usr/lib/postgresql/18/bin/pg_restore
 node data-transfer.mjs export
 ```
 
-Use the actual installed PostgreSQL 18 client paths.
-Expected output starts with `EXPORT_PASS`. The exporter refuses an existing export directory.
-A repeatable-read snapshot holds the table reads and `pg_dump` at the same database view.
+Point `PG_DUMP` and `PG_RESTORE` at your installed PostgreSQL 18 binaries. Expected output begins with `EXPORT_PASS`, and the exporter refuses to write into an already-existing `EXPORT_DIR`. A repeatable-read snapshot keeps the table reads and `pg_dump` locked to the same point in time.
 
-The exporter includes `users`, `sessions`, `records`, `documents`, `report_jobs`, `schedule_runs`, and `schema_migrations`.
-Those tables contain every application row in this fixture, including bcrypt hashes, ownership, sessions, completed report output, and scheduling receipts.
-The selective application dump excludes Heroku-owned diagnostic objects that the app does not use.
-Keep a raw native database dump separately when customer-specific provider dependencies need investigation.
+The exporter covers `users`, `sessions`, `records`, `documents`, `report_jobs`, `schedule_runs`, and `schema_migrations` - every app table in this fixture, including bcrypt hashes, ownership, sessions, completed report output, and schedule receipts. It skips Heroku-owned diagnostic objects the app doesn't touch; keep a separate raw native dump if you need to inspect provider-specific dependencies.
 
-The export directory contains:
+The export directory holds:
 
-- `source-code.tar.gz`, with the private source revision.
-- `postgres.dump`, the custom-format application database archive.
-- `postgres.sql`, generated from that archive by the source-major `pg_restore` client.
+- `source-code.tar.gz`, the private source revision.
+- `postgres.dump`, the custom-format app database archive.
+- `postgres.sql`, plain SQL generated from that archive using the source-major `pg_restore`.
 - `snapshot.json`, exact table rows, including sensitive account and session data.
-- `manifest.json`, versions, table counts/checksums, code/dump checksums, schedule settings, config names, and object metadata.
-- `objects/`, all currently listed object bytes, including unreferenced current keys.
+- `manifest.json`, versions, table counts and checksums, code and dump checksums, schedule settings, config names, and object metadata.
+- `objects/`, bytes for all listed bucket objects, including any currently unreferenced keys.
 
-The exporter follows bucket listing pages and checks every document reference against downloaded bytes.
-Object bytes are stored under checksum-derived local filenames, while original keys remain in the manifest.
-A PostgreSQL restore cannot restore those object bytes.
-If concurrent uploads cause a mismatch, preserve the failed export, freeze writes, and export into a fresh directory.
+The exporter paginates bucket listings and verifies every document reference against the downloaded bytes, storing files under checksum-derived local names while keeping original keys in `manifest.json`. A Postgres restore won't bring back those files. If concurrent uploads trigger a mismatch, keep the failed export for diagnosis, freeze writes, and export again into a new directory.
 
-Keep the entire export together. Never commit SQL, snapshots, fixture passwords, or exports containing account data.
+Keep the whole export directory together, and never commit SQL, snapshots, fixture passwords, or exports containing account data.
 
 ## Restore into an isolated destination
 
-Use a fresh Debian 13 Linux test machine with PostgreSQL 17, Node.js 24, npm, Python 3, and Podman.
-Copy the original export and synthetic fixture password over an authenticated encrypted connection.
-Keep the password in a separate mode-600 file. No source database or storage credential is needed at the destination.
+Use a fresh Debian 13 Linux test machine with PostgreSQL 17, Node.js 24, npm, Python 3, and Podman. Copy the export directory and synthetic fixture password over an authenticated encrypted connection, storing the password in a mode-600 file; no source database or storage credentials are needed on the destination.
 
-For a standalone S3-compatible test service:
+To spin up a standalone S3-compatible test service:
 
 ```sh
 podman run -d --name heroku-rehearsal-storage \
@@ -224,9 +181,7 @@ podman run -d --name heroku-rehearsal-storage \
   docker.io/adobe/s3mock@sha256:cf5b4f0b6200c4b636b779b93db1847419f6bd082c0b6cd88ee409dcaa350f9b
 ```
 
-Wait for the service to answer on loopback port 9090 before creating a bucket.
-S3Mock proves API and byte compatibility. S3Mock does not prove destination bucket authorization.
-Create a new role, database, bucket, and settings directory for every rehearsal:
+Wait for S3Mock to answer on loopback port 9090 before creating a bucket. Note that S3Mock checks S3 API and byte compatibility, not real destination bucket permissions. Create a fresh role, database, bucket, and settings directory for each rehearsal:
 
 ```sh
 export REHEARSAL_NAME=heroku_first
@@ -242,35 +197,19 @@ export ALLOW_DISPOSABLE_REHEARSAL=true
 node tests/rehearsal.mjs
 ```
 
-The settings helper refuses an existing directory and never removes an existing database or role.
-The helper writes fresh destination credentials with mode 600.
-The database URL tries an unreachable loopback address before the real primary, checking the copied multi-host helper's fallback.
+The settings helper refuses to overwrite an existing directory and never drops an existing database or role. It writes fresh mode-600 destination credentials with a database URL that lists an unreachable loopback address ahead of the real primary, exercising the copied multi-host helper's fallback path.
 
-Expected output includes `RESTORE_PASS`, followed by a JSON result with `passed: true`.
-Restoration requires an empty destination database and refuses an existing destination object key.
-SQL runs unchanged in one transaction with `ON_ERROR_STOP`, then every table must equal the source snapshot.
-The restored objects must match exported lengths and SHA-256 values.
-If object transfer fails after SQL restoration, preserve the export and create another empty destination before retrying.
-Only restore trusted exports because SQL restoration executes source code in the destination database.
+Expected output starts with `RESTORE_PASS`, followed by a JSON block with `passed: true`. The restore requires an empty destination database and aborts if any destination object key already exists. It loads the SQL unchanged in a single transaction with `ON_ERROR_STOP`, verifies every table against `snapshot.json`, and checks that every restored object matches its exported length and SHA-256 hash. If object upload fails after SQL loads, keep the export and retry into a fresh empty destination. Only restore trusted exports, because loading SQL executes arbitrary statements in the destination database.
 
-The behavior test logs in both returning users with existing passwords and preserved UUIDs.
-The test checks owned records, exact private downloads, new uploads, CRUD, foreign-owner refusals, and cross-instance session revocation.
-Report tests use concurrent workers and kill an actual worker during its open completion transaction.
-Schedule tests prove one committed archive during overlap and run the actual combined report/clock command.
-The test also checks new registration and graceful shutdown.
-The rehearsal changes only its restored copy. Never reuse that mutated copy for a production import.
+The rehearsal test signs in both returning users with their existing passwords and preserved UUIDs, then checks owned records, exact private downloads, new uploads, CRUD, foreign-owner refusals, and cross-instance session revocation. It exercises report generation with concurrent workers (killing a worker mid-transaction), verifies that overlapping schedule runs commit only one daily archive via the combined report/clock command, and checks new account registration and graceful shutdown. Because the rehearsal mutates its restored copy, never reuse that copy for a production import.
 
-For a fresh-agent replay, use a separate app copy, export copy, installation, database, bucket, settings directory, and port pair.
-Repeat the instructions without assistance from the implementation agent.
+For an independent replay by a fresh agent, start with a separate app copy, export copy, installation, database, bucket, settings directory, and port pair, and run through the instructions without help from the original author.
 
 ## Prepare the Stack release
 
-Build `app/Dockerfile` with `app/` as its build context.
-Keep restored migration SQL byte-for-byte because the database ledger checks migration checksums.
-Run `npm run migrate` before web and jobs containers start.
-The web and jobs entry points do not silently migrate on startup.
+Build `app/Dockerfile` using `app/` as the build context. Keep restored migration SQL byte-for-byte identical, since the migration ledger checks checksums. Run `npm run migrate` before starting the web and jobs containers - neither entry point runs migrations automatically on startup.
 
-Add an app entry in your systems repository, replacing the example image, database, storage settings, and available ports:
+Add an app entry in your systems repository, substituting your own image, database name, storage settings, and unused ports:
 
 ```yaml
 vars:
@@ -305,48 +244,29 @@ vars:
         secret_access_key: S3_SECRET_ACCESS_KEY
 ```
 
-Use the selected destination's real S3 endpoint, region, and addressing mode.
-The uploads stay in R2, so the two S3 key variables are the app's R2 key. The setup makes that key and names its two variables in `production_uploads_r2_key_variables`.
-The Stack supplies `DATABASE_URL`, `PORT`, and `WEB_CONCURRENCY` through its normal configuration.
-The copied Node helper finds a writable database server without replaying uncertain requests.
-The jobs use transaction-scoped row locks, so `jobs_connect_directly_to_postgres` is false.
-The source's external B2 bucket must not remain the destination store if the migration claims a complete storage move.
+Point `S3_ENDPOINT`, `S3_REGION`, and `S3_FORCE_PATH_STYLE` at your real destination store. Uploads move into R2, so `set-up-outside-services` creates the R2 key pair and wires its two variable names through `production_uploads_r2_key_variables`. The Stack supplies `DATABASE_URL`, `PORT`, and `WEB_CONCURRENCY` automatically. The copied Node helper selects a writable database server without retrying uncertain mutations, and `jobs_connect_directly_to_postgres` stays `false` because jobs use transaction-scoped row locks. Don't leave the source B2 bucket configured as the destination store if you're claiming a full storage exit.
 
-Keep JOBS_PAUSED=true for exact restore checks. Change JOBS_PAUSED=false and deploy only when destination execution is explicitly selected.
-A jobs container restart applies the setting. Multiple containers can overlap because report rows and daily occurrences are protected by PostgreSQL transactions.
+Keep `JOBS_PAUSED=true` while running exact restore checks, then switch to `JOBS_PAUSED=false` and deploy once you're ready for the destination to take over background work. Restarting the jobs container picks up the change; overlapping containers are safe because PostgreSQL transactions guard report rows and daily schedule receipts.
 
 ## Cutover, rollback, and cleanup
 
-Before production cutover, prove two actual app servers, database-primary switching without app restarts, PgBouncer, real destination bucket privacy, and Stack backup/object recovery.
-The standalone rehearsal and same-machine web instances do not prove those outcomes.
-Run a migration-only restore check before fixture-dependent assertions in the first Stack deployment.
+Before production cutover, verify two real app servers, database-primary switching without app restarts, PgBouncer, real destination bucket privacy, and Stack backup and object recovery - a standalone rehearsal on one machine doesn't prove any of those. Run a migration-only restore check on the first Stack deployment before adding fixture-dependent assertions.
 
-Repeat the approved source write freeze and final export before moving real traffic.
-Verify exact destination rows and bytes before resuming jobs and clock work.
-Record measured downtime, pending/completed states, final source time, and the selected execution location.
+When you're ready for real traffic, repeat the approved source write freeze and final export, verify exact destination rows and object bytes before unpausing jobs and the clock, and log measured downtime, pending and completed states, final source timestamp, and which side is executing work.
 
-Before destination writes, rollback can return traffic and execution to the frozen source.
-After destination writes, reconcile new records, files, job outputs, and occurrences before rollback.
-Never resume both source and destination work against separate copies of pending jobs.
+Until the destination accepts writes, rolling back simply returns traffic and execution to the frozen source. Once the destination accepts writes, you must reconcile new records, files, job outputs, and schedule receipts before rolling back - never run source and destination workers at the same time against separate copies of pending jobs.
 
-After verified completion, delete the owned Heroku source app and verify the app and add-ons are absent.
-Delete only the dedicated source bucket's objects, including retained versions or delete markers when the provider keeps versions.
-Verify both the current-object and version listings are empty.
-The bucket/key owner then deletes the bucket and scoped access key.
-Keep protected exports and the original code revision for the named recovery or later deployment step.
+After cutover is verified, delete the Heroku app and confirm both the app and its add-ons are gone. Empty only the dedicated source bucket - including retained versions and delete markers if versioning is enabled - confirm both current and version listings are empty, and have the owner delete the bucket and scoped access key. Keep the protected exports and original source archive for your agreed recovery window.
 
 ## Fill a laptop or staging with test data
 
-The command fills a developer's laptop database or staging with invented test data.
-After the guide's local database and bucket setup, run migrations and start the app.
-Set `APP_URL` to that app and supply `FIXTURE_PASSWORD`, then run from `app/`:
+Use this command to populate a developer laptop or staging environment with synthetic data. Once your local database and bucket are ready, run migrations, start the app, set `APP_URL` and `FIXTURE_PASSWORD`, and run from `app/`:
 
 ```sh
 APP_ENV=development npm run seed-test-data
 ```
 
-For staging, use `APP_ENV=staging` with its own database and bucket.
-`npm run seed-test-data -- --accounts 200000` makes enough rows to show slow queries.
-The count includes the two fixed accounts. Extra accounts use bulk SQL through
-`DATABASE_URL`; they get one record each and no files or report jobs.
-Reruns add missing rows, and a smaller count removes nothing.
+For staging, set `APP_ENV=staging` against staging's own database and bucket. Running `npm run seed-test-data -- --accounts 200000` generates enough rows to surface slow queries (the total includes the two fixed accounts; extra accounts are inserted via bulk SQL over `DATABASE_URL` with one record each and no files or report jobs). Reruns fill in any missing rows, and passing a smaller count won't delete existing rows.
+
+> [!IMPORTANT]
+> Reviewed once when added. Recipes are not re-tested on every Stack or Solo release and are outside core support.
