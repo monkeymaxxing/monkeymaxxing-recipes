@@ -99,6 +99,13 @@ recipes:
       stack: "v0.3.1"
       solo: "v0.1.0"
     vetted_method: live-checkpoint
+  - id: "broken-public-page-check"
+    title: "Catch public pages that return HTTP 200 but look broken"
+    category: watchdog-checks
+    path: watchdog-checks/broken-public-page-check.md
+    applies_to: [stack, solo]
+    summary: "Adds a separate Cloudflare Worker (using Cloudflare's free Workers AI clef-flash decision model) and an MMWatchdog warning check that catches public pages returning HTTP 200 with a crash screen, wrong site, or unexpected login wall."
+    author: "monkeymaxxing"
   - id: "domain-and-tls-expiry"
     title: "Watch TLS certificates and DNS records"
     category: watchdog-checks
