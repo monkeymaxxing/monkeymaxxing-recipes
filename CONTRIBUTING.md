@@ -9,7 +9,7 @@ it out again. Sending it here takes a few minutes.
 
 - **Services and server pools:** Redis, Meilisearch, ClickHouse, a media or
   GPU worker pool, a static site, a small Solo sidecar.
-- **MMWatchdog check packs:** checks for an extra service, a domain, or your
+- **Extra MMWatchdog checks:** checks for an extra service, a domain, or your
   app's own health.
 - **Server providers:** the Stack at a provider beyond Hetzner Cloud and
   OVHcloud.
