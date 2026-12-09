@@ -1,0 +1,559 @@
+# The catalog of every recipe. Written by scripts/build_index.py from each recipe's frontmatter.
+# Never edit this file by hand: change the recipe, then run `python3 scripts/build_index.py`.
+recipes:
+  - id: "clickhouse-analytics-pool"
+    title: "Add a ClickHouse analytics server"
+    category: services
+    path: services/clickhouse-analytics-pool.md
+    applies_to: [multi-server]
+    summary: "Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore check, and MMWatchdog checks."
+    author: "monkeymaxxing"
+  - id: "media-worker-pool"
+    title: "Add media worker servers for heavy jobs"
+    category: services
+    path: services/media-worker-pool.md
+    applies_to: [multi-server]
+    summary: "Adds a pool of media worker servers that run the app's heavy jobs, such as video transcoding or large image and PDF rendering, apart from the ordinary background jobs, with an optional GPU. The servers keep no data, so they need no backup."
+    author: "monkeymaxxing"
+  - id: "meilisearch-search-pool"
+    title: "Add a Meilisearch search server"
+    category: services
+    path: services/meilisearch-search-pool.md
+    applies_to: [multi-server]
+    summary: "Adds a private Meilisearch server that your apps reach over WireGuard, with MMWatchdog checks. Postgres stays the only source of truth, so the search index is rebuilt from Postgres and needs no backup."
+    author: "monkeymaxxing"
+  - id: "one-server-redis-sidecar"
+    title: "Add a Redis cache sidecar (1-server setup)"
+    category: services
+    path: services/one-server-redis-sidecar.md
+    applies_to: [one-server]
+    summary: "Runs Redis as a cache in a locked-down container on server01, on 127.0.0.1 only, with MMWatchdog checks. Redis keeps no data that needs a backup."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "plausible-analytics"
+    title: "Add Plausible web analytics"
+    category: services
+    path: services/plausible-analytics.md
+    applies_to: [multi-server]
+    summary: "Runs Plausible Community Edition on a private analytics server behind your Cloudflare Tunnel, with its accounts in your existing Postgres and its events in ClickHouse, backed up every night to a locked Backblaze B2 bucket, and with MMWatchdog checks."
+    author: "monkeymaxxing"
+  - id: "redis-cache-pool"
+    title: "Add a Redis cache"
+    category: services
+    path: services/redis-cache-pool.md
+    applies_to: [multi-server]
+    summary: "Adds private Redis cache servers that your app reaches over WireGuard, with MMWatchdog checks. Redis keeps no data that needs a backup."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "scheduled-tasks"
+    title: "Run scheduled app tasks with systemd timers"
+    category: services
+    path: services/scheduled-tasks.md
+    applies_to: [multi-server, one-server]
+    summary: "Runs your app's own commands on a schedule, such as a nightly cleanup, in a one-off container of the live release, on one server, with MMWatchdog checks for failed or missed runs."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "static-site"
+    title: "Serve a static site alongside your app"
+    category: services
+    path: services/static-site.md
+    applies_to: [multi-server, one-server]
+    summary: "Serves a static site, such as a docs or marketing site, from your existing servers and Cloudflare Tunnel, with MMWatchdog checks."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "triage-and-deploy-guardrail"
+    title: "Add a fast AI guardrail for triage playbooks and pre-deploy diffs"
+    category: services
+    path: services/triage-and-deploy-guardrail.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds a standalone Cloudflare Worker (using @cf/cloudflare/clef, or OpenRouter Jev as an alternative) that plugs into MMHotline's vendor-neutral review_webhook for custom plain-English triage rules and provides an optional 250 ms pre-deploy git-diff screen."
+    author: "monkeymaxxing"
+  - id: "umami-analytics"
+    title: "Add Umami web analytics"
+    category: services
+    path: services/umami-analytics.md
+    applies_to: [multi-server, one-server]
+    summary: "Runs Umami, cookieless web analytics, in a locked-down container behind your Cloudflare Tunnel, with its data in your existing Postgres and its backups, and with MMWatchdog checks."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "background-job-queue"
+    title: "Watch Postgres background job queues"
+    category: watchdog-checks
+    path: watchdog-checks/background-job-queue.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds MMWatchdog checks that warn when jobs pile up in a Postgres-backed job queue, such as Solid Queue, GoodJob, Oban, or pg-boss, or wait too long to start."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "broken-public-page-check"
+    title: "Catch public pages that return HTTP 200 but look broken"
+    category: watchdog-checks
+    path: watchdog-checks/broken-public-page-check.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds a separate Cloudflare Worker (using Cloudflare's free Workers AI clef-flash decision model) and an MMWatchdog warning check that catches public pages returning HTTP 200 with a crash screen, wrong site, or unexpected login wall."
+    author: "monkeymaxxing"
+  - id: "domain-and-tls-expiry"
+    title: "Watch TLS certificates and DNS records"
+    category: watchdog-checks
+    path: watchdog-checks/domain-and-tls-expiry.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds MMWatchdog checks that warn before a TLS certificate expires and warn when a public DNS answer changes."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "http-endpoint-latency"
+    title: "Watch the response time of extra web addresses"
+    category: watchdog-checks
+    path: watchdog-checks/http-endpoint-latency.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds MMWatchdog checks that warn when extra web addresses, such as an API or an admin status page, answer too slowly, with the wrong HTTP status code, or with a certificate that is not valid."
+    author: "monkeymaxxing"
+  - id: "outside-service-reachability"
+    title: "Check that outside services answer from your servers"
+    category: watchdog-checks
+    path: watchdog-checks/outside-service-reachability.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds MMWatchdog checks that warn when an outside service your app depends on, such as a payment or email provider, stops answering from the servers that run your app."
+    author: "monkeymaxxing"
+  - id: "postgres-bloat-and-slow-queries"
+    title: "Watch Postgres for table bloat and slow queries"
+    category: watchdog-checks
+    path: watchdog-checks/postgres-bloat-and-slow-queries.md
+    applies_to: [multi-server, one-server]
+    summary: "Adds MMWatchdog checks that warn when the apps' tables collect too many dead rows and when an app query is slow on average."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-07"
+    vetted_against:
+      multi-server: "v0.1.0"
+      one-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "aws-ec2"
+    title: "AWS EC2"
+    category: providers
+    path: providers/aws-ec2.md
+    applies_to: [multi-server]
+    summary: "Runs the Stack on AWS EC2 instances."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: script-tests
+  - id: "digitalocean"
+    title: "DigitalOcean"
+    category: providers
+    path: providers/digitalocean.md
+    applies_to: [multi-server]
+    summary: "Runs the Stack on DigitalOcean Droplets."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: script-tests
+  - id: "google-compute-engine"
+    title: "Google Compute Engine"
+    category: providers
+    path: providers/google-compute-engine.md
+    applies_to: [multi-server]
+    summary: "Runs the Stack on Google Compute Engine instances."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: script-tests
+  - id: "scaleway"
+    title: "Scaleway Instances"
+    category: providers
+    path: providers/scaleway.md
+    applies_to: [multi-server]
+    summary: "Runs the Stack on Scaleway Instances."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: script-tests
+  - id: "vultr"
+    title: "Vultr Cloud Compute"
+    category: providers
+    path: providers/vultr.md
+    applies_to: [multi-server]
+    summary: "Runs the Stack on Vultr Cloud Compute instances."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: script-tests
+  - id: "django-pg"
+    title: "Run Django with PostgreSQL"
+    category: frameworks
+    path: frameworks/django-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Django app ready to deploy, with Gunicorn as the web server and WhiteNoise serving static files."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "express-pg"
+    title: "Run Express with PostgreSQL"
+    category: frameworks
+    path: frameworks/express-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets an Express app ready to deploy, with the Stack's database helper and Node's cluster module."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "fastapi-pg"
+    title: "Run FastAPI with PostgreSQL"
+    category: frameworks
+    path: frameworks/fastapi-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a FastAPI app ready to deploy, with psycopg connection pools and Gunicorn running Uvicorn workers."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "go-net-http-pgx"
+    title: "Run Go with net/http and pgx"
+    category: frameworks
+    path: frameworks/go-net-http-pgx.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Go app ready to deploy. pgx reads the database address list as it is and finds the writable database server itself."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "laravel-livewire-eloquent"
+    title: "Run Laravel with Livewire and Eloquent"
+    category: frameworks
+    path: frameworks/laravel-livewire-eloquent.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Laravel app with Livewire and Eloquent ready to deploy, served by FrankenPHP."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "nextjs-prisma-pg"
+    title: "Run Next.js with PostgreSQL"
+    category: frameworks
+    path: frameworks/nextjs-prisma-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Next.js app ready to deploy as a standalone Node server. The last release's frontend files stay available, so open pages keep working during a deploy."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "nuxt-pg"
+    title: "Run Nuxt with PostgreSQL"
+    category: frameworks
+    path: frameworks/nuxt-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Nuxt app ready to deploy on the Nitro Node server. The last release's frontend files stay available, so open pages keep working during a deploy."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "rails-pg"
+    title: "Run Rails with PostgreSQL"
+    category: frameworks
+    path: frameworks/rails-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Rails app ready to deploy, with Puma as the web server and Propshaft for assets."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "rust-axum-tokio-postgres"
+    title: "Run Rust with Axum and tokio-postgres"
+    category: frameworks
+    path: frameworks/rust-axum-tokio-postgres.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a Rust app ready to deploy. The app finds the writable database server itself."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "sveltekit-pg"
+    title: "Run SvelteKit with PostgreSQL"
+    category: frameworks
+    path: frameworks/sveltekit-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a SvelteKit app ready to deploy with adapter-node. The last release's frontend files stay available, so open pages keep working during a deploy."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "tanstack-start-pg"
+    title: "Run TanStack Start with PostgreSQL"
+    category: frameworks
+    path: frameworks/tanstack-start-pg.md
+    applies_to: [multi-server, one-server]
+    summary: "Gets a TanStack Start app ready to deploy as a long-running Nitro Node server."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-25"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
+  - id: "base44-feasibility"
+    title: "Check whether a Base44 app can move"
+    category: migrations
+    path: migrations/base44-feasibility.md
+    applies_to: [multi-server, one-server]
+    summary: "Explains what a Base44 export leaves behind, so you can judge the work before you start. Based on the Base44 documentation only."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-any-container-platform"
+    title: "Move from a container platform you run yourself"
+    category: migrations
+    path: migrations/from-any-container-platform.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app from a container platform you run yourself. The old database stays in use until the new app works."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-azure-app-service"
+    title: "Move from Azure App Service to your own system"
+    category: migrations
+    path: migrations/from-azure-app-service.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an Azure App Service app and its Azure companions (Azure Database for PostgreSQL Flexible Server, Blob Storage, Service Bus and WebJobs, Key Vault, deployment slots, and Front Door or Application Gateway) to the Monkeymaxxing Stack."
+    author: "monkeymaxxing"
+  - id: "from-bolt"
+    title: "Move from Bolt to your own system"
+    category: migrations
+    path: migrations/from-bolt.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app built in Bolt and replaces the services Bolt supplied."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-cloud-run"
+    title: "Move from Google Cloud Run to your own system"
+    category: migrations
+    path: migrations/from-cloud-run.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Cloud Run app and its Google Cloud companions (Cloud SQL, Cloud Storage, Secret Manager, Cloud Scheduler, Cloud Tasks, Artifact Registry) to the Monkeymaxxing Stack."
+    author: "monkeymaxxing"
+  - id: "from-coolify"
+    title: "Move from Coolify to your own system"
+    category: migrations
+    path: migrations/from-coolify.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app from Coolify, with its settings, database, and stored files."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-docker-compose"
+    title: "Move from Docker Compose to your own system"
+    category: migrations
+    path: migrations/from-docker-compose.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Docker Compose app, with its user accounts, private uploads, and background jobs."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-dokku"
+    title: "Move from Dokku to your own system"
+    category: migrations
+    path: migrations/from-dokku.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Dokku app with its workers, uploads, and scheduled jobs. The database moves last."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-ecs"
+    title: "Move from Amazon ECS to your own system"
+    category: migrations
+    path: migrations/from-ecs.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app from Amazon ECS and replaces the AWS services the app uses."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-elastic-beanstalk"
+    title: "Move from AWS Elastic Beanstalk to your own system"
+    category: migrations
+    path: migrations/from-elastic-beanstalk.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an Elastic Beanstalk app, its web and worker environments, and its AWS companions (RDS PostgreSQL, S3, SQS, Parameter Store or Secrets Manager, the load balancer, and Route 53) to the Monkeymaxxing Stack."
+    author: "monkeymaxxing"
+  - id: "from-firebase"
+    title: "Move from Firebase to your own system"
+    category: migrations
+    path: migrations/from-firebase.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Firebase app and replaces Firebase login, storage, functions, and database."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-fly"
+    title: "Move from Fly.io to your own system"
+    category: migrations
+    path: migrations/from-fly.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app from Fly.io, exporting its database, stored files, secrets, and Machine settings one by one."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-heroku"
+    title: "Move from Heroku to your own system"
+    category: migrations
+    path: migrations/from-heroku.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Heroku app, with its database and stored files, and checks that the copy works before you switch."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-kamal"
+    title: "Move from Kamal to your own system"
+    category: migrations
+    path: migrations/from-kamal.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Rails app deployed with Kamal that already uses PostgreSQL and S3-compatible file storage."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-kubernetes"
+    title: "Move from Kubernetes to your own system"
+    category: migrations
+    path: migrations/from-kubernetes.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves an app out of Kubernetes. The database moves last."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-lovable"
+    title: "Move from Lovable to your own system"
+    category: migrations
+    path: migrations/from-lovable.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Lovable app. The generated pages stay, and the backend is replaced."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-netlify"
+    title: "Move from Netlify to your own system"
+    category: migrations
+    path: migrations/from-netlify.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Netlify app, including Netlify Identity users. Netlify cannot export their passwords, so those users set new ones."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-railway"
+    title: "Move from Railway to your own system"
+    category: migrations
+    path: migrations/from-railway.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Railway app, with its database and private stored files."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-render"
+    title: "Move from Render to your own system"
+    category: migrations
+    path: migrations/from-render.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Render app, with its database and stored files, after a practice run."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-replit"
+    title: "Move from Replit to your own system"
+    category: migrations
+    path: migrations/from-replit.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Replit app, with its database and stored files, after a practice run."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-supabase"
+    title: "Move from Supabase to your own system"
+    category: migrations
+    path: migrations/from-supabase.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Supabase app and replaces its login, storage, and other hosted services, not only its database."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
+  - id: "from-vercel"
+    title: "Move from Vercel to your own system"
+    category: migrations
+    path: migrations/from-vercel.md
+    applies_to: [multi-server, one-server]
+    summary: "Moves a Vercel app, including the users, private files, jobs, and settings that a code export leaves behind."
+    author: "monkeymaxxing"
+    vetted_on: "2026-11-21"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: review-only
