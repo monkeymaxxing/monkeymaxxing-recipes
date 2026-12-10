@@ -30,7 +30,7 @@ Pick this recipe when you specifically want Plausible's dashboard and the extra 
 
 | Part | What it is |
 | --- | --- |
-| Everything from the ClickHouse recipe | `analytics001` at `10.20.7.1`, ClickHouse, the locked B2 bucket, nightly backups, weekly restore checks, and their MMWatchdog checks |
+| Everything from the ClickHouse recipe | `analytics001` at `10.20.7.1`, ClickHouse, the locked B2 bucket, nightly backups, weekly restore drills, and their MMWatchdog checks |
 | Container | `custom-plausible.container` (a Podman Quadlet unit) managed by systemd as `custom-plausible.service` on `analytics001`, bound to its WireGuard address `10.20.7.1:8000` |
 | Software | Plausible's official image `ghcr.io/plausible/community-edition:v3.2.2`, pinned by SHA-256 digest, plus Debian's `podman` package |
 | Postgres database | Role `plausible` and database `plausible` on your existing Postgres, with one login rule in `/etc/postgresql/pg_hba_custom_plausible.conf` |
@@ -56,7 +56,7 @@ Pick this recipe when you specifically want Plausible's dashboard and the extra 
 **Stateful in two places, both backed up.**
 
 - **Postgres:** the `plausible` database stores accounts, sites, goals, and shared links. Core continuous pgBackRest backups (with locked retention) cover every database in the cluster automatically, and step 8 adds a query to the weekly restore drill so it fails if `plausible` is missing.
-- **ClickHouse:** `plausible_events_db` stores every page view, event, and computed session. The ClickHouse recipe backs it up nightly to its locked B2 bucket, and the weekly restore check loads the newest backup into a throwaway database to confirm `events_v2` has at least as many rows as before the backup.
+- **ClickHouse:** `plausible_events_db` stores every page view, event, and computed session. The ClickHouse recipe backs it up nightly to its locked B2 bucket, and the weekly restore drill loads the newest backup into a throwaway database to confirm `events_v2` has at least as many rows as before the backup.
 
 The container itself holds no durable state - Plausible keeps a small in-memory cache under `/var/lib/plausible` for its bundled country database and active visitor sessions across restarts.
 
@@ -754,7 +754,7 @@ Run steps 1, 2, and 4 on `analytics001` via `./server_management_scripts/run_mmx
 
    Expected: a count above 0. Plausible batches writes, so the first view can take a few seconds to appear.
 
-6. **The ClickHouse backup and restore check pass** with live page views included. Run verification step 5 from the ClickHouse recipe; expect `events_v2: N rows restored, N counted before the backup` with matching nonzero counts and `custom_clickhouse_analytics_backups` healthy.
+6. **The ClickHouse backup and restore drill pass** with live page views included. Run verification step 5 from the ClickHouse recipe; expect `events_v2: N rows restored, N counted before the backup` with matching nonzero counts and `custom_clickhouse_analytics_backups` healthy.
 
 7. **Only the owner is registered.** Opening `/register` again confirms that registration requires an invitation.
 

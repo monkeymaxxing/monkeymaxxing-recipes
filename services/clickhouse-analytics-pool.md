@@ -3,7 +3,7 @@ id: clickhouse-analytics-pool
 title: Add a ClickHouse analytics server
 category: services
 applies_to: [multi-server]
-summary: Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore check, and MMWatchdog checks.
+summary: Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore drill, and MMWatchdog checks.
 author: monkeymaxxing
 ---
 
@@ -101,7 +101,7 @@ customer paid for stay in Postgres.
   `--var reboot_the_only_server_of_a_pool_outside_the_maintenance_window=true`
   to reboot outside it. ClickHouse is unavailable for a minute or two during
   reboots, so your apps should queue events and retry.
-- **Disk.** The weekly restore check downloads the backup and restores a full
+- **Disk.** The weekly restore drill downloads the backup and restores a full
   copy alongside the live database, so keep ClickHouse data under about a third
   of the disk. The core disk check warns before space runs out.
 - **Single server.** Running a second ClickHouse server requires replication or
@@ -111,7 +111,7 @@ customer paid for stay in Postgres.
 
 **Stateful.** ClickHouse stores its data in `/var/lib/clickhouse/` on
 `analytics001`. Losing the server loses every event written since the last
-backup, so this recipe runs nightly backups and weekly restore checks,
+backup, so this recipe runs nightly backups and weekly restore drills,
 matching decision 4 of the Stack's
 [Add a new kind of server pool](https://github.com/monkeymaxxing/monkeymaxxing-stack/blob/main/skills/monkeymaxxing-stack/systems_repository_template/operating_guides/add_a_new_kind_of_server_pool.md)
 procedure.
@@ -150,7 +150,7 @@ them a day later.
 > that the lifecycle rule is about to expire anyway. `rclone` also sets
 > `hard_delete = false`, and the backup jobs only ever copy files.
 
-**The weekly restore check.** Every Sunday at 05:00 UTC,
+**The weekly restore drill.** Every Sunday at 05:00 UTC,
 `custom_clickhouse_restore_check` verifies that the newest complete backup in B2
 restores cleanly:
 
@@ -238,7 +238,7 @@ group names use underscores only so the triage agent can run
 - `custom_clickhouse_analytics`: checks that `clickhouse-server.service` is
   active and `http://127.0.0.1:8123/ping` returns `Ok.`.
 - `custom_clickhouse_analytics_backups`: checks that a backup passed within the
-  last 26 hours and a restore check passed within the last 8 days. A failed
+  last 26 hours and a restore drill passed within the last 8 days. A failed
   backup run also leaves a failed systemd unit, which the core's
   `every_systemd_unit` check reports.
 - `custom_clickhouse_analytics_capacity`: keeps CPU below 70% and memory below
@@ -343,7 +343,7 @@ add only the `clickhouse_analytics:` key under it:
       # The database the app uses. The role creates it.
       database: analytics
       # The most of the server's memory ClickHouse may use. Reason for 0.6:
-      # it leaves room for the operating system and the restore check, under
+      # it leaves room for the operating system and the restore drill, under
       # the 75% memory check. ClickHouse's own default is 0.9.
       max_server_memory_usage_to_ram_ratio: 0.6
       backups:
@@ -356,7 +356,7 @@ add only the `clickhouse_analytics:` key under it:
         # backup, and after the core's Sunday restore drill starts (03:00).
         restore_check_day: Sun
         restore_check_starts_at: "05:00"
-        # Tables, separated by spaces, whose rows the restore check counts.
+        # Tables, separated by spaces, whose rows the restore drill counts.
         # Name only tables the app never deletes rows from, such as an events
         # table. An empty value checks only the number of tables.
         restore_check_row_count_tables: "events"
@@ -728,7 +728,7 @@ if ! $keep_the_restored_database; then
 fi
 find "$restore_dir" -mindepth 1 -delete
 if [[ -n $failed ]]; then
-    printf 'the restore check of %s failed: %s\n' "$backup_name" "$failed" >&2
+    printf 'the restore drill of %s failed: %s\n' "$backup_name" "$failed" >&2
     exit 1
 fi
 if $checks_the_newest_backup; then
@@ -1034,7 +1034,7 @@ check_groups:
   custom_clickhouse_analytics_backups:
     check_every: 10m
     time_limit_per_run: 10s
-    # Reason for 2 hours: time for the first backup and restore check after
+    # Reason for 2 hours: time for the first backup and restore drill after
     # the server joins (step 8).
     alert_after_failing_for: 2h
     recovered_after_healthy_for: 0s
@@ -1063,7 +1063,7 @@ check_groups:
     recovered_after_healthy_for: 5m
     checks:
       # Reason for 70%: the same limit as the jobs servers. A long report or
-      # the restore check can pass it for a while; a steady reading above it
+      # the restore drill can pass it for a while; a steady reading above it
       # means a bigger server.
       cpu_is_below_70_percent:
         node_resource: cpu
@@ -1116,7 +1116,7 @@ In `software_outside_the_distribution.yml`, under
    changes to the firewall and WireGuard of the app servers (and the jobs
    servers), and the new `CLICKHOUSE_` settings in the app's settings and
    secrets files, which restart the app containers.
-4. Run the first backup and the first restore check at once, so the backup
+4. Run the first backup and the first restore drill at once, so the backup
    checks pass from the first day. Each command waits until its job ends:
 
    ```sh
@@ -1152,7 +1152,7 @@ as the Stack's "Using a recipe" says. Then add the entry to
     source_commit: "<SHA>"
     applied_on: "2026-11-25"
     state: done
-    verification: "ClickHouse listens only on 127.0.0.1 and 10.20.7.1; the first backup is in the locked bucket; the restore check restored it with every count as expected."
+    verification: "ClickHouse listens only on 127.0.0.1 and 10.20.7.1; the first backup is in the locked bucket; the restore drill restored it with every count as expected."
 ```
 
 Replace `<SHA>` with the full commit you read, the date with the UTC date
@@ -1164,7 +1164,7 @@ and `analytics001` to the README's list of servers.
 ## Verification check
 
 Run these on the laptop, after the apply steps. They only read, except
-step 5, which runs one backup and one restore check. The laptop reaches only
+step 5, which runs one backup and one restore drill. The laptop reaches only
 the key server, so each command goes through `ssh key01-agent`, in the
 key server's checkout of your systems repository. None of these commands shows a
 password or a key.
@@ -1221,7 +1221,7 @@ Expect `clickhouse_server_runs` and `clickhouse_answers_ping` healthy. Run
 the same command for `custom_clickhouse_analytics_capacity` and expect
 healthy.
 
-**5. A backup and a restore check pass, and MMWatchdog sees them:**
+**5. A backup and a restore drill pass, and MMWatchdog sees them:**
 
 ```sh
 ssh key01-agent 'cd systems_repository && ssh -F ssh/config root@10.20.7.1 "systemctl start custom_clickhouse_backup.service && systemctl start custom_clickhouse_restore_check.service && journalctl -u custom_clickhouse_restore_check -n 20 --no-pager && mmwatchdog check-now custom_clickhouse_analytics_backups --count-as-scheduled-run --json"'

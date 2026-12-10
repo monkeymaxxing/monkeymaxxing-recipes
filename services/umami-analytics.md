@@ -91,7 +91,7 @@ Because pgBackRest backs up the entire Postgres cluster, a restore brings
 select exists (select 1 from pg_database where datname = 'umami')
 ```
 
-The weekly restore check fails if a restored backup is missing the `umami`
+The weekly restore drill fails if a restored backup is missing the `umami`
 database. The query runs inside your app's database and reads the cluster-wide
 database catalog, which any database can see; because pgBackRest restores the
 cluster byte for byte, the tables inside `umami` come back with it.
@@ -258,7 +258,7 @@ lists both keys without marking them `not defined`.
 # roles/custom_umami_database/main.yml
 # The database of Umami on the existing Postgres, from the recipe
 # custom_recipes/umami-analytics.md: one login rule, the role umami, and the
-# database umami. The core's pgBackRest backups and restore check cover the
+# database umami. The core's pgBackRest backups and restore drill cover the
 # whole cluster, so they cover this database too.
 #
 # The login rule lives in /etc/postgresql/pg_hba_custom_umami.conf, which

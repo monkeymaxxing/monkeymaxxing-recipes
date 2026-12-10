@@ -15,7 +15,7 @@ to work it out again. Sending it here takes a few minutes.
   OVHcloud.
 - **Framework and migration guides:** a new framework, a new platform to move
   from, or an update to an existing guide.
-- **Re-checks on a newer version:** "I applied this recipe on Stack v0.5.0
+- **Re-checks on a newer version:** "I applied this recipe on Stack v0.1.0
   and it still works, with these two changes." These keep the cookbook
   honest, and they are some of the most useful pull requests we get.
 

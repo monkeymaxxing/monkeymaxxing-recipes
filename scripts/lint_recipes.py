@@ -119,7 +119,7 @@ def check_frontmatter(category, path, fields, errors):
         else:
             for product, release in against.items():
                 if not release:
-                    errors.append('%s: vetted_against.%s needs a release such as v0.3.0' % (name, product))
+                    errors.append('%s: vetted_against.%s needs a release such as v0.1.0' % (name, product))
 
 
 def check_banner(path, body, errors):

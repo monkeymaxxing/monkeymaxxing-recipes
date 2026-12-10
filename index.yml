@@ -6,7 +6,7 @@ recipes:
     category: services
     path: services/clickhouse-analytics-pool.md
     applies_to: [multi-server]
-    summary: "Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore check, and MMWatchdog checks."
+    summary: "Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore drill, and MMWatchdog checks."
     author: "monkeymaxxing"
   - id: "media-worker-pool"
     title: "Add media worker servers for heavy jobs"

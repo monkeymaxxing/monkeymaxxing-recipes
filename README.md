@@ -111,7 +111,7 @@ version, and how:
 
 | Recipe | What it does | Works with | Checked |
 | --- | --- | --- | --- |
-| [Add a ClickHouse analytics server](services/clickhouse-analytics-pool.md) | Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore check, and MMWatchdog checks. | Multi-server setup | Not checked yet |
+| [Add a ClickHouse analytics server](services/clickhouse-analytics-pool.md) | Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore drill, and MMWatchdog checks. | Multi-server setup | Not checked yet |
 | [Add media worker servers for heavy jobs](services/media-worker-pool.md) | Adds a pool of media worker servers that run the app's heavy jobs, such as video transcoding or large image and PDF rendering, apart from the ordinary background jobs, with an optional GPU. The servers keep no data, so they need no backup. | Multi-server setup | Not checked yet |
 | [Add a Meilisearch search server](services/meilisearch-search-pool.md) | Adds a private Meilisearch server that your apps reach over WireGuard, with MMWatchdog checks. Postgres stays the only source of truth, so the search index is rebuilt from Postgres and needs no backup. | Multi-server setup | Not checked yet |
 | [Add a Redis cache sidecar (1-server setup)](services/one-server-redis-sidecar.md) | Runs Redis as a cache in a locked-down container on server01, on 127.0.0.1 only, with MMWatchdog checks. Redis keeps no data that needs a backup. | 1-server setup | 2026-12-07, on 1-server setup v0.1.0: read and reviewed |
