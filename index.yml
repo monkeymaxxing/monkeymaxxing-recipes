@@ -8,6 +8,17 @@ recipes:
     applies_to: [multi-server]
     summary: "Adds a private ClickHouse server for large volumes of event data, which your apps reach over WireGuard, with nightly backups to a locked Backblaze B2 bucket, a weekly restore drill, and MMWatchdog checks."
     author: "monkeymaxxing"
+  - id: "forgejo-git-server"
+    title: "Add a self-hosted private Git server, CI runner, and container registry"
+    category: services
+    path: services/forgejo-git-server.md
+    applies_to: [multi-server]
+    summary: "Adds a private Forgejo Git server, isolated Forgejo Actions runners, and a WireGuard-only Zot container registry on git001, behind Cloudflare Tunnel and Access, with nightly encrypted backups to locked Backblaze B2 and weekly restore drills on util01."
+    author: "monkeymaxxing"
+    vetted_on: "2026-12-11"
+    vetted_against:
+      multi-server: "v0.1.0"
+    vetted_method: live-checkpoint
   - id: "media-worker-pool"
     title: "Add media worker servers for heavy jobs"
     category: services
