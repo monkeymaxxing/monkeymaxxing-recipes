@@ -1,3 +1,5 @@
+<p><img src="docs/assets/logo.png" alt="" width="112"></p>
+
 # Monkeymaxxing Recipes
 
 **Ready-made additions for the
